@@ -1,5 +1,5 @@
 MealMic: Implementation Guide
-Status (2026-12-03): PHASES 1 AND 2 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg). Next: Phase 3 (web-ui). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
+Status (2026-12-03): PHASES 1 AND 2 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg), web-ui: https://web-ui-717443276530.us-east1.run.app. Next: Phase 3 screens (3.1 login/register). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
 
 Audience: a developer or an AI coding agent (Claude Code, Gemini CLI). Every slice says which files to create, the exact contracts, and how to test it.
 
@@ -15,6 +15,7 @@ MealMic/
   implementation.txt           # this file
   startup-auth.bat             # local auth-service runner (port 8081)
   startup-app.bat              # local app-service runner (port 8080; was startup.bat)
+  web-ui/                      # Vite + React + TS (react-router-dom), nginx on Cloud Run; .env.development / .env.production hold the API URLs
   deploy/
     auth.env.example.yaml, app.env.example.yaml
   auth-service/
@@ -47,7 +48,7 @@ Slice status:
 Slice	Status	Notes
 0.1 Test harness	DONE	auth: 25 tests pass. app: 194 unit tests, plus 5 live tests (vertex-check, nutrition estimate, not-food, estimate endpoint x2)
 0.2 Service-to-service on Cloud Run	DONE	/api/hello returns "pong from auth-service" on Cloud Run
-0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
+0.3 web-ui hello	DONE	web-ui deployed. CORS_ORIGINS on both APIs = web-ui URL + http://localhost:5173 (set with gcloud run services update; deploy/*.env.yaml must match)
 1.1 auth DB and users table	DONE	migration applied to local auth_db
 1.2 register	DONE	users are stored in auth_db.users with bcrypt hashes
 1.3 login	DONE
@@ -91,6 +92,8 @@ Differences from the rest of this guide:
 - Cloud Run lists two URLs per service (e.g. https://auth-service-717443276530.us-east1.run.app and https://auth-service-mtskuorurq-ue.a.run.app). Both work. The project number form is used everywhere; AUTH_URL (app) and AUTH_AUDIENCE (auth) must stay the same string.
 - Redeploy: gcloud run deploy <svc> --source .\<svc> --region us-east1 --service-account <svc-sa> --allow-unauthenticated --max-instances 1 --add-cloudsql-instances project-232ee661-5909-4559-b7b:us-east1:mealmic-pg --env-vars-file .\deploy\<auth|app>.env.yaml
 - Run new migrations against Cloud SQL with .\deploy\setup-cloudsql.ps1 -SkipGrants before you deploy code that needs them. Check that the app-service output ends at the newest revision; once, a run did not apply food_entries and the deployed service returned 500 (relation does not exist) until it was rerun.
+- web-ui local dev: cd web-ui; npm install; npm run dev (http://localhost:5173). Deploy: gcloud run deploy web-ui --source .\web-ui --region us-east1 --allow-unauthenticated --max-instances 1. The Dockerfile builds with node:22-alpine (local Node is 26); this was verified with a local docker build.
+- CORS_ORIGINS was changed on the live services with gcloud run services update --update-env-vars. A later deploy with --env-vars-file REPLACES all env vars, so deploy/auth.env.yaml and deploy/app.env.yaml must carry the same CORS_ORIGINS. make-deploy-env.ps1 now defaults to it.
 - deploy/make-deploy-env.ps1 writes deploy/auth.env.yaml and deploy/app.env.yaml. It generates a NEW production JWT key, URL-encodes the DB passwords, and sets AUTH_AUDIENCE and AUTH_URL to the deterministic Cloud Run URL https://auth-service-717443276530.us-east1.run.app.
 - Local Postgres: the existing pg container publishes 5432 on a random host port (51086 at the time of writing), not 5432. startup-auth.bat detects the real port and sets DATABASE_URL and TEST_DATABASE_URL for that run. To fix it permanently, recreate the container with -p 5432:5432, reusing its data volume.
 - tests/conftest.py reads TEST_DATABASE_URL (default postgresql+psycopg://postgres:dev@localhost:5432/auth_db_test).
@@ -550,7 +553,7 @@ Each slice lists: **Goal**, **Deps** (packages to add), **Files**, **Steps**, **
   * If it shows `HTTP 403`, check that `ALLOWED_CALLERS` equals `$APP_SA` exactly.
   * If it shows `HTTP 401`, check that `AUTH_AUDIENCE` on auth-service is exactly the same string as `AUTH_URL` on app-service.
 
-#### 0.3 web-ui hello [TODO]
+#### 0.3 web-ui hello [DONE]
 * **Goal:** A static React app on Cloud Run that calls `/api/hello`.
 * **Steps:**
   1. Scaffold the app and add the router:

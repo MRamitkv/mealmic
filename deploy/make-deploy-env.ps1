@@ -7,7 +7,7 @@ param(
     [string]$Region = "us-east1",
     [string]$Instance = "mealmic-pg",
     [string]$AuthUrl = "",          # default: https://auth-service-<project-number>.<region>.run.app
-    [string]$CorsOrigins = "http://localhost:5173",
+    [string]$CorsOrigins = "",       # default: https://web-ui-<project-number>.<region>.run.app,http://localhost:5173
     [string]$GeminiModel = "gemini-3.8-flash",
     [string]$VertexLocation = "us",
     [switch]$Force
@@ -26,6 +26,7 @@ if (-not $Project) { Write-Host "[ERROR] No gcloud project set." -ForegroundColo
 $ProjectNumber = "$(gcloud projects describe $Project --format='value(projectNumber)' 2>$null)".Trim()
 if (-not $ProjectNumber) { Write-Host "[ERROR] Could not read the project number." -ForegroundColor Red; exit 1 }
 if (-not $AuthUrl) { $AuthUrl = "https://auth-service-$ProjectNumber.$Region.run.app" }
+if (-not $CorsOrigins) { $CorsOrigins = "https://web-ui-$ProjectNumber.$Region.run.app,http://localhost:5173" }
 $Conn = "${Project}:${Region}:${Instance}"
 $AppSa = "app-sa@$Project.iam.gserviceaccount.com"
 
