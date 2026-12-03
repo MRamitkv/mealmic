@@ -125,6 +125,66 @@ describe("ConfirmPage", () => {
     });
   });
 
+  it("shows the time and meal from /log in editable fields", () => {
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    expect((screen.getByLabelText("When") as HTMLInputElement).value).toBe("2026-12-02T08:15");
+    expect((screen.getByLabelText("Meal") as HTMLSelectElement).value).toBe("breakfast");
+  });
+
+  it("saves a changed meal", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(201, { id: "e1", entry_date: "2026-12-02" }));
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.selectOptions(screen.getByLabelText("Meal"), "lunch");
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.meal_type).toBe("lunch");
+    expect(body.eaten_at).toBe("2026-12-02T08:15:00-05:00"); // untouched time is sent exactly as /log made it
+  });
+
+  it("a new time is sent with an offset and the automatic meal follows it", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(201, { id: "e1", entry_date: "2026-12-02" }));
+    renderAt(<ConfirmPage />, "/confirm", { ...DRAFT, eatenAtLocal: "2026-12-03T03:22", eatenAt: "2026-12-03T03:22:00-05:00", mealType: "snack" });
+    const when = screen.getByLabelText("When");
+    await user.clear(when);
+    await user.type(when, "2026-12-03T08:00");
+    expect((screen.getByLabelText("Meal") as HTMLSelectElement).value).toBe("breakfast");
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(body.eaten_at).toMatch(/^2026-12-03T08:00:00[+-]\d{2}:\d{2}$/);
+    expect(body.meal_type).toBe("breakfast");
+  });
+
+  it("a meal the user picked (here or on /log) does not follow the time", async () => {
+    const user = userEvent.setup();
+    // 08:15 would be breakfast, so "dinner" was a deliberate choice on /log
+    renderAt(<ConfirmPage />, "/confirm", { ...DRAFT, mealType: "dinner" });
+    const when = screen.getByLabelText("When");
+    await user.clear(when);
+    await user.type(when, "2026-12-02T12:30");
+    expect((screen.getByLabelText("Meal") as HTMLSelectElement).value).toBe("dinner");
+  });
+
+  it("an empty time blocks saving", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.clear(screen.getByLabelText("When"));
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    expect(screen.getByRole("alert").textContent).toBe("Choose when you ate.");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("Back carries the edited time and meal", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    const when = screen.getByLabelText("When");
+    await user.clear(when);
+    await user.type(when, "2026-12-02T19:00");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(probe().state).toEqual({ text: "2 eggs and a slice of toast", eatenAtLocal: "2026-12-02T19:00", mealType: "dinner" });
+  });
+
   it("shows server errors and stays on the page", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(json(502, { detail: { code: "AI_UNAVAILABLE", message: "Try again." } }));
