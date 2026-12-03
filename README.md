@@ -56,8 +56,24 @@ uv run pytest -q         # unit tests
 uv run pytest -m live    # calls real Vertex AI
 ```
 
-Endpoints: `/health`, `/api/hello` (pings auth-service; shows `unavailable` locally with user ADC, which is expected),
-`/api/vertex-check`. Settings: `AUTH_URL`, `GCP_PROJECT`, `GCP_REGION`, `GEMINI_MODEL`, `CORS_ORIGINS`.
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/health` | public |
+| GET | `/api/hello` | public; pings auth-service (shows `unavailable` locally with user ADC, which is expected) |
+| GET | `/api/me` | Bearer JWT from auth-service login; returns `{id, email, display_name}` |
+| GET | `/api/vertex-check` | Bearer JWT required (so the public can't run up Vertex costs) |
+
+JWTs are verified with auth-service's public key from `{AUTH_URL}/.well-known/jwks.json` (or `JWKS_URL`). For local testing against a local auth-service, `AUTH_URL` (or `JWKS_URL`) in `app-service/.env` must point at `http://localhost:8081`.
+
+Settings: `AUTH_URL`, `JWKS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE`, `GCP_PROJECT`, `GCP_REGION`, `GEMINI_MODEL`, `CORS_ORIGINS`.
+
+Quick test (PowerShell):
+
+```powershell
+$TOKEN = (Invoke-RestMethod -Method Post http://localhost:8081/api/auth/login -ContentType application/json -Body '{"email":"me@test.com","password":"password123"}').access_token
+Invoke-RestMethod http://localhost:8080/api/me -Headers @{ Authorization = "Bearer $TOKEN" }
+Invoke-RestMethod http://localhost:8080/api/vertex-check -Headers @{ Authorization = "Bearer $TOKEN" }
+```
 
 ## Deploy
 

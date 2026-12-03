@@ -28,15 +28,18 @@ MealMic/
     tests/conftest.py, test_health.py, test_models.py, test_register.py, test_login.py, test_jwt.py, test_internal.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
   app-service/
-    app/main.py, config.py     # moved unchanged from src/app (routes still in main.py)
-    tests/test_health.py, tests/test_vertex_live.py (@pytest.mark.live)
+    app/main.py, config.py, errors.py
+    app/security/current_user.py   # CurrentUser, get_current_user (JWKS)
+    app/hello/router.py        # /api/hello (public), /api/vertex-check (JWT required)
+    app/me/router.py           # /api/me
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 1 unit test, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 16 unit tests, plus 1 live vertex-check test
 0.2 Service-to-service on Cloud Run	TODO	needs auth-service deployed (1.6)
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -45,7 +48,8 @@ Slice	Status	Notes
 1.4 RS256 JWT	DONE	local key in auth-service/.env (JWT_PRIVATE_KEY_B64)
 1.5 JWKS endpoint	DONE
 1.6 Cloud SQL and deploy auth-service	NEXT	nothing in GCP created yet for auth. The Docker image is verified locally: it builds, and register, login and JWKS work against local Postgres.
-1.7-1.10 app-service JWT, DB, profile	TODO
+1.7 app-service JWT validation	DONE	/api/me added, /api/vertex-check requires a JWT. Verified end to end against local auth-service.
+1.8-1.10 app-service DB, profile	TODO	next: 1.8
 1.11 internal user lookup	PARTIAL	auth-service endpoint and tests done; app-service auth_client.py TODO
 1.12 deploy app-service	TODO
 Phase 2, Phase 3	TODO
@@ -67,6 +71,9 @@ Differences from the rest of this guide:
 - TODO (rule 3): app-service/app/config.py, startup-app.bat and smoke_vertex1.py still hard-code the GCP project ID. Move it to app-service/.env.
 - auth-service fails at startup if JWT_PRIVATE_KEY_B64 is missing or invalid (lifespan check in app/main.py), so a bad Cloud Run config fails the deploy instead of returning 500 on login.
 - AGENTS.md is in place. Not created yet: docs/, web-ui/.
+- /api/me lives in app/me/router.py (the guide does not name a file).
+- app-service/.env: for local end-to-end tests, AUTH_URL (or JWKS_URL) must be http://localhost:8081, otherwise tokens from the local auth-service are rejected with 401.
+- The DEBUG print in /api/vertex-check (it logged the project ID) was removed when the route moved to app/hello/router.py.
 
 0. Rules for the implementing agent
 1.	Implement one slice at a time, in order. Do not start the next slice until the current slice's tests pass.
@@ -747,7 +754,7 @@ Remove-Item Env:DATABASE_URL
 curl.exe "$AUTH_URL/.well-known/jwks.json"
 
 Both work, and /api/hello on app-service still returns the pong.
-1.7 app-service: JWT validation
+1.7 app-service: JWT validation [DONE]
 ●	Deps: uv add "pyjwt[crypto]"
 ●	File app/security/current_user.py:
 

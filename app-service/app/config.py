@@ -5,6 +5,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     auth_url: str = "http://localhost:8081"
+    jwks_url: str = ""  # empty: {auth_url}/.well-known/jwks.json
+    jwt_issuer: str = "mealmic-auth"
+    jwt_audience: str = "mealmic-app"
     gcp_project: str = "project-232ee661-5909-4559-b7b"
     gcp_region: str = "us"
     gemini_model: str = "gemini-3.8-flash"
