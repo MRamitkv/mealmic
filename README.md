@@ -86,7 +86,10 @@ Invoke-RestMethod http://localhost:8080/api/profile -Headers @{ Authorization = 
 
 ```powershell
 gcloud run deploy auth-service --source .\auth-service --region $REGION --service-account $AUTH_SA `
-  --allow-unauthenticated --max-instances 1 --add-cloudsql-instances $SQL_CONN --env-vars-file .\deploy\auth.env.yaml
+  --allow-unauthenticated --min-instances 0 --max-instances 3 --concurrency 40 --add-cloudsql-instances $SQL_CONN --env-vars-file .\deploy\auth.env.yaml
 gcloud run deploy app-service --source .\app-service --region $REGION --service-account $APP_SA `
-  --allow-unauthenticated --max-instances 1 --env-vars-file .\deploy\app.env.yaml
+  --allow-unauthenticated --min-instances 0 --max-instances 3 --concurrency 40 --add-cloudsql-instances $SQL_CONN --env-vars-file .\deploy\app.env.yaml
+gcloud run deploy web-ui --source .\web-ui --region $REGION --allow-unauthenticated --min-instances 0 --max-instances 3
 ```
+
+Each API instance holds at most `DB_POOL_SIZE` + `DB_MAX_OVERFLOW` (2 + 1) database connections, so 2 services x 3 instances stay under the ~25 connections db-f1-micro allows. Raise `--max-instances` only together with a smaller pool or a bigger Cloud SQL tier.
