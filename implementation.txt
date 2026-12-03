@@ -11,7 +11,7 @@ Repo layout (one git repo, POC):
 
 MealMic/
   .gitignore, .gitattributes   # *.bat files are kept CRLF
-  README.md
+  README.md, AGENTS.md
   implementation.txt           # this file
   startup-auth.bat             # local auth-service runner (port 8081)
   startup-app.bat              # local app-service runner (port 8080; was startup.bat)
@@ -36,7 +36,7 @@ MealMic/
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 23 tests pass. app: 1 unit test, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 1 unit test, plus 1 live vertex-check test
 0.2 Service-to-service on Cloud Run	TODO	needs auth-service deployed (1.6)
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -44,7 +44,7 @@ Slice	Status	Notes
 1.3 login	DONE
 1.4 RS256 JWT	DONE	local key in auth-service/.env (JWT_PRIVATE_KEY_B64)
 1.5 JWKS endpoint	DONE
-1.6 Cloud SQL and deploy auth-service	NEXT	nothing in GCP created yet for auth
+1.6 Cloud SQL and deploy auth-service	NEXT	nothing in GCP created yet for auth. The Docker image is verified locally: it builds, and register, login and JWKS work against local Postgres.
 1.7-1.10 app-service JWT, DB, profile	TODO
 1.11 internal user lookup	PARTIAL	auth-service endpoint and tests done; app-service auth_client.py TODO
 1.12 deploy app-service	TODO
@@ -65,7 +65,8 @@ Differences from the rest of this guide:
 - The login password must also be 1-72 bytes, otherwise 422, because bcrypt rejects more than 72 bytes.
 - app-service config defaults: GCP_REGION=us and GEMINI_MODEL=gemini-3.8-flash. These are the values that currently work with Vertex. They differ from section 5, which says us-central1 and gemini-2.5-flash-lite.
 - TODO (rule 3): app-service/app/config.py, startup-app.bat and smoke_vertex1.py still hard-code the GCP project ID. Move it to app-service/.env.
-- Not created yet: AGENTS.md, docs/, web-ui/.
+- auth-service fails at startup if JWT_PRIVATE_KEY_B64 is missing or invalid (lifespan check in app/main.py), so a bad Cloud Run config fails the deploy instead of returning 500 on login.
+- AGENTS.md is in place. Not created yet: docs/, web-ui/.
 
 0. Rules for the implementing agent
 1.	Implement one slice at a time, in order. Do not start the next slice until the current slice's tests pass.
