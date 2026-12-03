@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Numeric, SmallInteger, String, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import CheckConstraint, Date, Index, Numeric, SmallInteger, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import DateTime
 
@@ -32,6 +32,30 @@ class HealthProfile(Base):
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
     activity_level: Mapped[str] = mapped_column(String(20), nullable=False)
     goal: Mapped[str] = mapped_column(String(10), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class FoodEntry(Base):
+    __tablename__ = "food_entries"
+    __table_args__ = (
+        Index("ix_food_entries_user_date", "user_id", "entry_date"),
+        CheckConstraint("meal_type IN ('breakfast', 'lunch', 'dinner', 'snack')", name="ck_food_entries_meal_type"),
+        CheckConstraint("char_length(raw_text) BETWEEN 1 AND 500", name="ck_food_entries_raw_text"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)  # JWT sub
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)  # local date of eaten_at
+    eaten_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    meal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    items: Mapped[list[dict]] = mapped_column(JSONB, nullable=False)  # list of FoodItem
+    totals: Mapped[dict] = mapped_column(JSONB, nullable=False)  # Nutrients, recomputed by the server
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

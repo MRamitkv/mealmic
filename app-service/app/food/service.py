@@ -1,14 +1,27 @@
 import math
+import uuid
+
+from sqlalchemy.orm import Session
 
 from app.ai.provider import LlmError, LlmProvider
 from app.ai.tasks import NUTRITION_ESTIMATE, NutritionEstimate
 from app.errors import api_error
 from app.food.guard import OUT_OF_SCOPE_MESSAGE, guard
-from app.food.schemas import NUTRIENT_FIELDS, UNITS, EstimateResponse, FoodItem, Nutrients
+from app.food.meal_type import meal_type_for
+from app.food.schemas import (
+    MAX_ITEMS,
+    MAX_NUTRIENT_VALUE,
+    NUTRIENT_FIELDS,
+    UNITS,
+    EntryCreate,
+    EntryResponse,
+    EstimateResponse,
+    FoodItem,
+    Nutrients,
+)
+from app.models import FoodEntry
 
-MAX_ITEMS = 20
 MAX_QUANTITY = 5000.0
-MAX_NUTRIENT_VALUE = 10000.0
 
 
 def _decimals(field: str) -> int:
@@ -75,3 +88,34 @@ def estimate(text: str, provider: LlmProvider) -> EstimateResponse:
     if not items:
         raise not_food()
     return EstimateResponse(text=cleaned, items=items, totals=totals(items))
+
+
+def entry_to_response(entry: FoodEntry) -> EntryResponse:
+    return EntryResponse(
+        id=entry.id,
+        raw_text=entry.raw_text,
+        eaten_at=entry.eaten_at,
+        entry_date=entry.entry_date,
+        meal_type=entry.meal_type,  # type: ignore[arg-type]
+        items=[FoodItem.model_validate(i) for i in entry.items],
+        totals=Nutrients.model_validate(entry.totals),
+        created_at=entry.created_at,
+        updated_at=entry.updated_at,
+    )
+
+
+def create_entry(db: Session, user_id: uuid.UUID, body: EntryCreate) -> EntryResponse:
+    entry = FoodEntry(
+        user_id=user_id,
+        # The local date, taken before any UTC conversion, so a late dinner stays on the user's day.
+        entry_date=body.eaten_at.date(),
+        eaten_at=body.eaten_at,
+        meal_type=body.meal_type or meal_type_for(body.eaten_at),
+        raw_text=body.raw_text,
+        items=[i.model_dump() for i in body.items],
+        totals=totals(body.items).model_dump(),  # never trust client totals
+    )
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    return entry_to_response(entry)

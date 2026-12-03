@@ -1,11 +1,16 @@
-from typing import Literal
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
 
+MealType = Literal["breakfast", "lunch", "dinner", "snack"]
 Unit = Literal["cup", "tbsp", "tsp", "fl_oz", "oz", "ml", "g", "piece", "slice", "bowl", "serving"]
 UNITS: frozenset[str] = frozenset(Unit.__args__)  # type: ignore[attr-defined]
 
 DISCLAIMER = "Values are rough AI estimates."
+MAX_NUTRIENT_VALUE = 10000.0
+MAX_ITEMS = 20
 
 
 class Nutrients(BaseModel):
@@ -35,6 +40,15 @@ class FoodItem(BaseModel):
     unit: Unit
     nutrients: Nutrients  # for the full quantity
 
+    @field_validator("nutrients")
+    @classmethod
+    def _per_item_cap(cls, n: Nutrients) -> Nutrients:
+        # Totals may exceed this; a single item may not.
+        too_big = [f for f, v in n.model_dump().items() if v > MAX_NUTRIENT_VALUE]
+        if too_big:
+            raise ValueError(f"Nutrient values must be at most {MAX_NUTRIENT_VALUE:g}: {', '.join(too_big)}")
+        return n
+
 
 class EstimateRequest(BaseModel):
     text: str  # length and content are checked by the guard, so failures return OUT_OF_SCOPE
@@ -45,3 +59,33 @@ class EstimateResponse(BaseModel):
     items: list[FoodItem]
     totals: Nutrients
     disclaimer: str = DISCLAIMER
+
+
+def _raw_text(text: str) -> str:
+    text = text.strip()
+    if not 1 <= len(text) <= 500:
+        raise ValueError("raw_text must be 1-500 characters.")
+    return text
+
+
+RawText = Annotated[str, AfterValidator(_raw_text)]
+Items = Annotated[list[FoodItem], Field(min_length=1, max_length=MAX_ITEMS)]
+
+
+class EntryCreate(BaseModel):
+    raw_text: RawText
+    items: Items
+    eaten_at: AwareDatetime  # must carry the client's UTC offset; naive datetimes are rejected
+    meal_type: MealType | None = None  # derived from eaten_at when missing
+
+
+class EntryResponse(BaseModel):
+    id: uuid.UUID
+    raw_text: str
+    eaten_at: datetime
+    entry_date: date
+    meal_type: MealType
+    items: list[FoodItem]
+    totals: Nutrients
+    created_at: datetime
+    updated_at: datetime

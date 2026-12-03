@@ -28,8 +28,8 @@ MealMic/
     tests/conftest.py, test_health.py, test_models.py, test_register.py, test_login.py, test_jwt.py, test_internal.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
   app-service/
-    alembic.ini, alembic/env.py, alembic/versions/fb9a1c0be2f9_create_health_profiles.py, a52b866f59a9_weight_kg_two_decimals.py
-    app/main.py, config.py, errors.py, db.py, models.py   # models: HealthProfile
+    alembic.ini, alembic/env.py, alembic/versions/fb9a1c0be2f9_create_health_profiles.py, a52b866f59a9_weight_kg_two_decimals.py, 55da9d7ce0d8_create_food_entries.py
+    app/main.py, config.py, errors.py, db.py, models.py   # models: HealthProfile, FoodEntry
     app/security/current_user.py   # CurrentUser, get_current_user (JWKS)
     app/hello/router.py        # /api/hello (public), /api/vertex-check (JWT required)
     app/me/router.py           # /api/me
@@ -37,15 +37,15 @@ MealMic/
     app/profile/schemas.py, router.py  # GET/PUT /api/profile
     app/clients/auth_client.py # service ID token (cached) + GET auth-service /internal/users/{id}
     app/ai/provider.py, gemini_vertex.py, tasks.py   # LlmProvider strategy, Gemini on Vertex, nutrition-estimate task
-    app/food/schemas.py, guard.py, service.py, router.py   # POST /api/food/estimate
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_ai.py, test_guard.py, test_food_estimate.py, test_vertex_live.py (@pytest.mark.live)
+    app/food/schemas.py, guard.py, service.py, router.py, meal_type.py   # POST /api/food/estimate, POST /api/food/entries
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_ai.py, test_guard.py, test_food_estimate.py, test_meal_type.py, test_food_entries.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 124 unit tests, plus 5 live tests (vertex-check, nutrition estimate, not-food, estimate endpoint x2)
+0.1 Test harness	DONE	auth: 25 tests pass. app: 158 unit tests, plus 5 live tests (vertex-check, nutrition estimate, not-food, estimate endpoint x2)
 0.2 Service-to-service on Cloud Run	DONE	/api/hello returns "pong from auth-service" on Cloud Run
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -62,8 +62,9 @@ Slice	Status	Notes
 1.12 deploy app-service	DONE	Deployed revision app-service-00001-rf6 as app-sa. The guide's end-to-end check passed: login, /api/me, profile 404/PUT/GET (display_name from auth-service /internal/users, 200 in the logs), vertex-check, and 401s without a token
 2.1 AI module	DONE	live: '2 boiled eggs' is 100-200 kcal; 'my car needs new tires' gives is_food=false
 2.2 POST /api/food/estimate	DONE	live: '2 eggs and a slice of toast' gives 2 eggs (144) + 1 slice toast (75) = 219 kcal
-2.3 save entry	NEXT
-2.4-2.5, Phase 3	TODO
+2.3 save entry	DONE	food_entries is migrated on local app_db only. Cloud SQL needs setup-cloudsql.ps1 -SkipGrants before the next deploy
+2.4 list/get/update/delete	NEXT
+2.5, Phase 3	TODO
 
 Running locally:
 - .\startup-auth.bat [port]: starts Docker Desktop and the pg container, creates auth_db and auth_db_test if they are missing, creates .env if missing, runs alembic upgrade head, then uvicorn --reload on 8081.
@@ -77,6 +78,8 @@ Differences from the rest of this guide:
 - Estimate guard (2.2) also removes Unicode format characters (category Cf, e.g. zero-width space) and the <<< >>> prompt fence from the text before the checks. The length limit applies after cleanup.
 - Estimate post-validation also: trims names (empty becomes "food"), normalizes units ("Cup" to cup, "fl oz" to fl_oz), sets NaN/inf to 0, caps each nutrient at 10000 and quantity at 5000, and keeps at most 20 items. Any estimate can then be saved under the 2.3 EntryCreate limits.
 - Item nutrients and totals are rounded like the prompt says (calories and mg/mcg whole, grams 1 decimal, half-up), so totals equal the sum of the items.
+- FoodEntry (2.3): eaten_at is stored as TIMESTAMPTZ and returned in UTC (the client's offset is not kept). entry_date and meal_type keep the local view. Extra DB CHECKs: meal_type values and raw_text 1-500 chars.
+- EntryCreate: raw_text is trimmed. Each item's nutrients are capped at 10000; totals are not capped (two 6000 mg items give a 12000 mg total). Client-sent totals are ignored (extra fields are dropped). An EstimateResponse's items can always be saved unchanged.
 - AI_UNAVAILABLE message: "Couldn't estimate nutrition right now. Please try again." NOT_FOOD uses the same message as OUT_OF_SCOPE (section 4.1).
 - Section 0.2 assumed auth-service and app-service were already on Cloud Run. They were not; 1.6 and 1.12 are first deploys.
 - Cloud SQL users created with gcloud are members of cloudsqlsuperuser, which can open every database. deploy/cloudsql_setup.py revokes that membership; REVOKE CONNECT ... FROM PUBLIC alone is not enough.
@@ -1044,7 +1047,7 @@ Food description: <<<{text}>>>
 ○	The fake raising LlmError gives 502.
 ○	No token gives 401.
 ●	Manual check: POST /api/food/estimate ({"text":"2 eggs and a slice of toast"}) on local, then on Cloud Run.
-2.3 Save entry
+2.3 Save entry [DONE]
 ●	Files: FoodEntry model plus its migration, app/food/meal_type.py, and new routes in router.py.
 ●	meal_type.py: use the local hour of eaten_at, which already carries the client's offset; do not convert to UTC first:
 
