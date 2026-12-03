@@ -8,7 +8,7 @@ MealMic/
 ├── app-service/    # app API, Gemini on Vertex AI, calls auth-service with Google ID tokens
 ├── deploy/         # *.env.example.yaml (real *.env.yaml files are gitignored)
 ├── startup-auth.bat  # local auth-service runner (Docker Postgres, migrations, port 8081)
-└── startup-app.bat   # local app-service runner (ADC setup + Vertex smoke test, port 8080)
+└── startup-app.bat   # local app-service runner (ADC, Docker Postgres, migrations, Vertex smoke test, port 8080)
 ```
 
 Each service is its own uv project with its own `.venv`, `uv.lock`, `Dockerfile` and `.env`. Run commands from inside the service folder.
@@ -47,10 +47,12 @@ Settings: `DATABASE_URL`, `JWT_PRIVATE_KEY_B64`, `JWT_ISSUER`, `JWT_AUDIENCE`, `
 
 ## app-service (port 8080)
 
+`.\startup-app.bat [port]` does the same Postgres steps as the auth script (for `app_db`), plus the Google Cloud ADC setup and the Vertex smoke test. Manually:
+
 ```powershell
-.\startup-app.bat [port]  # or:
 cd app-service
 uv sync
+uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8080
 uv run pytest -q         # unit tests
 uv run pytest -m live    # calls real Vertex AI

@@ -28,18 +28,19 @@ MealMic/
     tests/conftest.py, test_health.py, test_models.py, test_register.py, test_login.py, test_jwt.py, test_internal.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
   app-service/
-    app/main.py, config.py, errors.py
+    alembic.ini, alembic/env.py, alembic/versions/fb9a1c0be2f9_create_health_profiles.py
+    app/main.py, config.py, errors.py, db.py, models.py   # models: HealthProfile
     app/security/current_user.py   # CurrentUser, get_current_user (JWKS)
     app/hello/router.py        # /api/hello (public), /api/vertex-check (JWT required)
     app/me/router.py           # /api/me
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_vertex_live.py (@pytest.mark.live)
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 16 unit tests, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 24 unit tests, plus 1 live vertex-check test
 0.2 Service-to-service on Cloud Run	TODO	needs auth-service deployed (1.6)
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -49,14 +50,16 @@ Slice	Status	Notes
 1.5 JWKS endpoint	DONE
 1.6 Cloud SQL and deploy auth-service	NEXT	nothing in GCP created yet for auth. The Docker image is verified locally: it builds, and register, login and JWKS work against local Postgres.
 1.7 app-service JWT validation	DONE	/api/me added, /api/vertex-check requires a JWT. Verified end to end against local auth-service.
-1.8-1.10 app-service DB, profile	TODO	next: 1.8
+1.8 app-service DB and health_profiles	DONE	migration applied to local app_db; tests use app_db_test
+1.9 target calculation	NEXT
+1.10 profile endpoints	TODO
 1.11 internal user lookup	PARTIAL	auth-service endpoint and tests done; app-service auth_client.py TODO
 1.12 deploy app-service	TODO
 Phase 2, Phase 3	TODO
 
 Running locally:
 - .\startup-auth.bat [port]: starts Docker Desktop and the pg container, creates auth_db and auth_db_test if they are missing, creates .env if missing, runs alembic upgrade head, then uvicorn --reload on 8081.
-- .\startup-app.bat [port]: ADC and quota-project setup, Vertex smoke test, then uvicorn --reload on 8080.
+- .\startup-app.bat [port]: ADC and quota-project setup, Docker/pg start, app_db and app_db_test creation, alembic upgrade head, Vertex smoke test, then uvicorn --reload on 8080.
 - Both scripts refuse to start if the port is already in use.
 - Tests: cd auth-service; uv run pytest -q. Run cd app-service; uv run pytest -q (or -m live for Vertex).
 - Swagger UI: http://localhost:8081/docs. OpenAPI for Postman: http://localhost:8081/openapi.json.
@@ -64,7 +67,8 @@ Running locally:
 Differences from the rest of this guide:
 - Local Postgres: the existing pg container publishes 5432 on a random host port (51086 at the time of writing), not 5432. startup-auth.bat detects the real port and sets DATABASE_URL and TEST_DATABASE_URL for that run. To fix it permanently, recreate the container with -p 5432:5432, reusing its data volume.
 - tests/conftest.py reads TEST_DATABASE_URL (default postgresql+psycopg://postgres:dev@localhost:5432/auth_db_test).
-- Databases app_db and app_db_test are created but not used until 1.8.
+- health_profiles has CHECK constraints for age (13-100), sex, activity_level and goal, as well as the API validation that 1.10 will add.
+- app-service tests/conftest.py also reads TEST_DATABASE_URL (default .../app_db_test on port 5432).
 - Extra error codes on auth-service: 401 UNAUTHORIZED and 403 FORBIDDEN on /internal/**, and 404 USER_NOT_FOUND on /internal/users/{id}.
 - The login password must also be 1-72 bytes, otherwise 422, because bcrypt rejects more than 72 bytes.
 - app-service config defaults: GCP_REGION=us and GEMINI_MODEL=gemini-3.8-flash. These are the values that currently work with Vertex. They differ from section 5, which says us-central1 and gemini-2.5-flash-lite.
@@ -803,7 +807,7 @@ def get_current_user(authorization: str | None = Header(default=None)) -> Curren
 ○	a wrong aud gives 401;
 ○	a token signed by another key gives 401;
 ○	a valid token gives 200 with the right id.
-1.8 app-service: DB and health_profiles
+1.8 app-service: DB and health_profiles [DONE]
 ●	Deps: uv add sqlalchemy "psycopg[binary]" alembic
 ●	Set up db.py, Alembic and conftest.py the same way as 1.1, against app_db and app_db_test.
 ●	Add the HealthProfile model per section 6.2, using Numeric(5,1). Convert it to float in the schemas.

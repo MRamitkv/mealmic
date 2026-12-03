@@ -1,6 +1,10 @@
 import os
+from collections.abc import Iterator
 
 # Must be set before app modules are imported. Env vars win over .env.
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+psycopg://postgres:dev@localhost:5432/app_db_test"
+)
 os.environ["JWT_ISSUER"] = "mealmic-auth"
 os.environ["JWT_AUDIENCE"] = "mealmic-app"
 os.environ["AUTH_URL"] = "http://auth.invalid"
@@ -9,10 +13,29 @@ os.environ["CORS_ORIGINS"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
+from app import models  # noqa: E402, F401
+from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import current_user  # noqa: E402
 from tests.fakes import TEST_PUBLIC_KEY  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema() -> Iterator[None]:
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield
+    engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _clean_tables() -> None:
+    names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    with engine.begin() as conn:
+        conn.execute(text(f"TRUNCATE {names} CASCADE"))
 
 
 @pytest.fixture(autouse=True)
@@ -23,3 +46,9 @@ def _trust_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)
+
+
+@pytest.fixture
+def db() -> Iterator[Session]:
+    with SessionLocal() as session:
+        yield session
