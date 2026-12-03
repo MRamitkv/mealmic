@@ -1,26 +1,19 @@
 import httpx
 from fastapi import APIRouter, Depends
 from google import genai
-from google.auth.transport import requests as google_requests
-from google.oauth2 import id_token
 
+from app.clients.auth_client import service_auth_headers
 from app.config import settings
 from app.security.current_user import CurrentUser, get_current_user
 
 router = APIRouter(tags=["hello"])
 
 
-def _service_auth_header() -> dict[str, str]:
-    # On Cloud Run this returns an ID token for app-sa from the metadata server.
-    token = id_token.fetch_id_token(google_requests.Request(), settings.auth_url)
-    return {"Authorization": f"Bearer {token}"}
-
-
 @router.get("/api/hello")
 def hello() -> dict[str, str]:
     result = {"app": "hello from app-service"}
     try:
-        r = httpx.get(f"{settings.auth_url}/internal/ping", headers=_service_auth_header(), timeout=10)
+        r = httpx.get(f"{settings.auth_url}/internal/ping", headers=service_auth_headers(), timeout=10)
         r.raise_for_status()
         result["auth"] = r.json()["message"]
     except httpx.HTTPStatusError as e:

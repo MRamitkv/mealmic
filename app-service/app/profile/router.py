@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.clients import auth_client
 from app.db import get_db
 from app.errors import api_error
 from app.models import HealthProfile
@@ -45,7 +46,7 @@ def get_profile(user: CurrentUser = Depends(get_current_user), db: Session = Dep
     profile = db.get(HealthProfile, user.id)
     if profile is None:
         raise api_error(404, "PROFILE_NOT_FOUND", "No profile yet. Save one first.")
-    return _to_response(profile, user.name or None)
+    return _to_response(profile, auth_client.display_name_for(str(user.id), user.name))
 
 
 @router.put("", response_model=ProfileResponse)
@@ -69,4 +70,4 @@ def put_profile(
     )
     profile = db.scalars(stmt, execution_options={"populate_existing": True}).one()
     db.commit()
-    return _to_response(profile, user.name or None)
+    return _to_response(profile, auth_client.display_name_for(str(user.id), user.name))

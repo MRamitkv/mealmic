@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app import models  # noqa: E402, F401
 from app.db import Base, SessionLocal, engine  # noqa: E402
+from app.clients import auth_client  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import current_user  # noqa: E402
 from tests.fakes import TEST_PUBLIC_KEY  # noqa: E402
@@ -41,6 +42,12 @@ def _clean_tables() -> None:
 @pytest.fixture(autouse=True)
 def _trust_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(current_user, "get_signing_key", lambda token: TEST_PUBLIC_KEY)
+
+
+@pytest.fixture(autouse=True)
+def _no_auth_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Tests never call the real auth-service; individual tests override get_user when they need it.
+    monkeypatch.setattr(auth_client, "get_user", lambda user_id: None)
 
 
 @pytest.fixture

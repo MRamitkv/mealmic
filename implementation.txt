@@ -35,14 +35,15 @@ MealMic/
     app/me/router.py           # /api/me
     app/profile/units.py, targets.py   # lb/kg, ft-in/cm; Mifflin-St Jeor + macro targets (pure functions)
     app/profile/schemas.py, router.py  # GET/PUT /api/profile
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_vertex_live.py (@pytest.mark.live)
+    app/clients/auth_client.py # service ID token (cached) + GET auth-service /internal/users/{id}
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 71 unit tests, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 82 unit tests, plus 1 live vertex-check test
 0.2 Service-to-service on Cloud Run	TODO	needs auth-service deployed (1.6)
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -55,8 +56,8 @@ Slice	Status	Notes
 1.8 app-service DB and health_profiles	DONE	migration applied to local app_db; tests use app_db_test
 1.9 target calculation	DONE
 1.10 profile endpoints	DONE	verified end to end: login on auth-service, then GET 404, PUT, GET, 422 on app-service
-1.11 internal user lookup	NEXT	auth-service endpoint and tests done; app-service auth_client.py TODO
-1.12 deploy app-service	TODO
+1.11 internal user lookup	DONE	the app side falls back to the JWT name locally; the real lookup can only be verified on Cloud Run
+1.12 deploy app-service	TODO	Phase 1 code is complete. Deploy 1.6 + 1.12 together
 Phase 2, Phase 3	TODO
 
 Running locally:
@@ -75,7 +76,9 @@ Differences from the rest of this guide:
 - The ProfileResponse example in section 7 (5 ft 10 in, 180 lb -> 2759 kcal) uses rounded 80 kg / 180 cm. With the real stored values (81.65 kg, 177.8 cm) the result is 2763 kcal, protein 173. The 1.10 tests expect 2763.
 - DECISION (2026-12-03): health_profiles.weight_kg is Numeric(5,2), not Numeric(5,1) as in section 6.2 (migration a52b866f59a9). With 1 decimal, a PUT of 180 lb came back as 179.9 lb. With 2 decimals, every weight from 50.0 to 700.0 lb round-trips exactly. height_cm stays Numeric(5,1), which is already exact to 0.1 in.
 - PUT /api/profile is a single INSERT ... ON CONFLICT (user_id) DO UPDATE, so concurrent first saves cannot collide. It sets updated_at = now() on update.
-- display_name in ProfileResponse is the JWT name claim, or null if the token has none. Slice 1.11 replaces it with the auth-service lookup.
+- display_name in ProfileResponse comes from auth-service GET /internal/users/{id}. If that fails, it is the JWT name claim, or null.
+- auth_client caches the service ID token for 30 min (Google ID tokens last 1 h). A failed token fetch is remembered for 5 min. Locally, fetch_id_token with a user ADC login takes about 3 s before it fails; without this, every profile request took 3 s. Now only the first request in each 5-minute window does.
+- auth_client's public helpers are service_auth_headers() (the guide calls it _headers()) and display_name_for(user_id, fallback). /api/hello uses service_auth_headers() as well.
 - app-service tests/conftest.py also reads TEST_DATABASE_URL (default .../app_db_test on port 5432).
 - Extra error codes on auth-service: 401 UNAUTHORIZED and 403 FORBIDDEN on /internal/**, and 404 USER_NOT_FOUND on /internal/users/{id}.
 - The login password must also be 1-72 bytes, otherwise 422, because bcrypt rejects more than 72 bytes.
@@ -860,7 +863,7 @@ Also check that protein_g for 2759 is 172, and test the unit round-trips: 5 ft 1
 ○	PUT and then GET round-trip the values (weight within 0.1 lb, height within 0.1 in).
 ○	User B's GET does not return user A's profile.
 ○	height_ft=9 gives 422.
-1.11 Internal user lookup (service-to-service) [auth-service part DONE, app-service part TODO]
+1.11 Internal user lookup (service-to-service) [DONE]
 ●	auth-service:
 a.	Move verify_service_caller into app/security/service_identity.py.
 b.	Add GET /internal/users/{id} in app/internal/router.py, protected by that dependency. It returns {"id","email","display_name","created_at"}, or 404.
