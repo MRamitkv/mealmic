@@ -82,3 +82,12 @@ export type SummaryResponse = {
   by_meal: Record<MealType, number>;
   entry_count: number;
 };
+
+export type DaySummary = {
+  date: string;
+  totals: Nutrients;
+  by_meal: Record<MealType, number>;
+  entry_count: number;
+};
+
+export type RangeSummaryResponse = { start: string; end: string; targets: Targets | null; days: DaySummary[] };

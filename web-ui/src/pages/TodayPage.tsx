@@ -1,125 +1,94 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { appApi, errorMessage } from "../api";
-import Disclaimer from "../components/Disclaimer";
-import ProgressBar from "../components/ProgressBar";
-import TotalsGrid from "../components/TotalsGrid";
-import { MEAL_LABELS, MEAL_TYPES } from "../meal";
-import { addDays, formatDay, formatTime, isValidDay, todayLocal } from "../time";
-import type { EntryResponse, SummaryResponse } from "../types";
+import { useLocation, useSearchParams } from "react-router-dom";
+import DayView from "../components/DayView";
+import RangeView from "../components/RangeView";
+import { METRICS, VIEWS, monthRange, shift, weekRange, type Metric, type View } from "../history";
+import { formatDay, isValidDay, todayLocal } from "../time";
 
-type Data = { day: string; summary: SummaryResponse; entries: EntryResponse[] };
+function title(view: View, day: string, today: string): string {
+  if (view === "day") return day === today ? "Today" : formatDay(day);
+  if (view === "week") {
+    const { start, end } = weekRange(day);
+    if (start <= today && today <= end) return "This week";
+    const fmt = (d: string) => {
+      const [y, m, dd] = d.split("-").map(Number);
+      return new Date(y, m - 1, dd).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    };
+    return `${fmt(start)} – ${fmt(end)}`;
+  }
+  const { start } = monthRange(day);
+  const [y, m] = start.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+}
+
+const UNIT_LABEL: Record<View, string> = { day: "day", week: "week", month: "month" };
 
 export default function TodayPage() {
   const [params, setParams] = useSearchParams();
   const saved = useLocation().state as { savedId?: string } | null;
-  const raw = params.get("date");
-  const day = isValidDay(raw) ? raw : todayLocal();
   const today = todayLocal();
-  const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const rawDay = params.get("date");
+  const day = isValidDay(rawDay) ? rawDay : today;
+  const rawView = params.get("view");
+  const view: View = rawView === "week" || rawView === "month" ? rawView : "day";
+  const rawMetric = params.get("metric");
+  const metric: Metric = METRICS.some((m) => m.value === rawMetric) ? (rawMetric as Metric) : "calories";
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const opts = { signal: controller.signal };
-    Promise.all([
-      appApi<SummaryResponse>(`/api/food/summary?date=${day}`, opts),
-      appApi<EntryResponse[]>(`/api/food/entries?date=${day}`, opts),
-    ])
-      .then(([summary, entries]) => {
-        setData({ day, summary, entries });
-        setError(null);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(e));
-      });
-    return () => controller.abort();
-  }, [day]);
-
-  const go = (d: string) => setParams(d === today ? {} : { date: d });
-  const current = data?.day === day ? data : null; // never show another day's numbers while loading
+  // Keep the URL short: leave out defaults (today, day view, calories).
+  function go(next: Partial<{ day: string; view: View; metric: Metric }>) {
+    const d = next.day ?? day;
+    const v = next.view ?? view;
+    const m = next.metric ?? metric;
+    const p: Record<string, string> = {};
+    if (d !== today) p.date = d;
+    if (v !== "day") p.view = v;
+    if (m !== "calories") p.metric = m;
+    setParams(p);
+  }
 
   return (
     <>
+      <div className="toolbar" role="group" aria-label="Choose what to show">
+        <div className="segmented" role="radiogroup" aria-label="View">
+          {VIEWS.map((v) => (
+            <button key={v.value} type="button" role="radio" aria-checked={view === v.value} onClick={() => go({ view: v.value })}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+        {view !== "day" && (
+          <div className="segmented" role="radiogroup" aria-label="Measure">
+            {METRICS.map((m) => (
+              <button key={m.value} type="button" role="radio" aria-checked={metric === m.value} onClick={() => go({ metric: m.value })}>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="day-nav">
-        <button type="button" className="link" onClick={() => go(addDays(day, -1))} aria-label="Previous day">
+        <button type="button" className="link" onClick={() => go({ day: shift(view, day, -1) })} aria-label={`Previous ${UNIT_LABEL[view]}`}>
           ‹ Prev
         </button>
-        <h1>{day === today ? "Today" : formatDay(day)}</h1>
-        <button type="button" className="link" onClick={() => go(addDays(day, 1))} aria-label="Next day">
+        <h1>{title(view, day, today)}</h1>
+        <button type="button" className="link" onClick={() => go({ day: shift(view, day, 1) })} aria-label={`Next ${UNIT_LABEL[view]}`}>
           Next ›
         </button>
         <label className="date-pick">
           <span className="visually-hidden">Date</span>
-          <input type="date" value={day} onChange={(e) => isValidDay(e.target.value) && go(e.target.value)} />
+          <input type="date" value={day} onChange={(e) => isValidDay(e.target.value) && go({ day: e.target.value })} />
         </label>
         {day !== today && (
-          <button type="button" className="link" onClick={() => go(today)}>
+          <button type="button" className="link" onClick={() => go({ day: today })}>
             Today
           </button>
         )}
       </div>
 
-      {saved?.savedId && (
-        <p className="notice" role="status">
-          Saved.
-        </p>
-      )}
-      {error && <p className="error">Could not load this day: {error}</p>}
-      {!current && !error && <p className="muted">Loading...</p>}
-
-      {current && (
-        <>
-          <section className="card" aria-label="Totals">
-            {current.summary.targets ? (
-              <>
-                <ProgressBar label="Calories" value={current.summary.totals.calories} target={current.summary.targets.calories} unit="kcal" />
-                <ProgressBar label="Protein" value={current.summary.totals.protein_g} target={current.summary.targets.protein_g} unit="g" />
-                <ProgressBar label="Carbs" value={current.summary.totals.carbs_g} target={current.summary.targets.carbs_g} unit="g" />
-                <ProgressBar label="Fat" value={current.summary.totals.fat_g} target={current.summary.targets.fat_g} unit="g" />
-              </>
-            ) : (
-              <>
-                <TotalsGrid totals={current.summary.totals} />
-                <p className="muted">
-                  <Link to="/profile">Set up your profile</Link> to see daily targets.
-                </p>
-              </>
-            )}
-            <Disclaimer />
-          </section>
-
-          {current.entries.length === 0 ? (
-            <p className="muted">
-              Nothing logged {day === today ? "today" : "on this day"}. <Link to="/log">Log a meal</Link>
-            </p>
-          ) : (
-            MEAL_TYPES.map((meal) => {
-              const items = current.entries.filter((e) => e.meal_type === meal);
-              if (items.length === 0) return null;
-              return (
-                <section key={meal} className="meal" aria-labelledby={`meal-${meal}`}>
-                  <h2 id={`meal-${meal}`}>
-                    {MEAL_LABELS[meal]} <span className="muted num">{current.summary.by_meal[meal]} kcal</span>
-                  </h2>
-                  <ul className="entries">
-                    {items.map((e) => (
-                      <li key={e.id} className={e.id === saved?.savedId ? "highlight" : undefined}>
-                        <Link to={`/entries/${e.id}`}>
-                          <span className="muted">{formatTime(e.eaten_at)}</span> {e.raw_text}
-                        </Link>
-                        <strong className="num">{e.totals.calories} kcal</strong>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })
-          )}
-          <p>
-            <Link to="/log">+ Log a meal</Link>
-          </p>
-        </>
+      {view === "day" ? (
+        <DayView day={day} isToday={day === today} savedId={saved?.savedId} />
+      ) : (
+        <RangeView view={view} day={day} metric={metric} today={today} onPick={(d) => go({ day: d, view: "day" })} />
       )}
     </>
   );
