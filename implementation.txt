@@ -74,8 +74,8 @@ Phase 2 deploy	DONE	Cloud SQL app_db at 55da9d7ce0d8; app-service redeployed. Fu
 3.5 voice	DONE	deployed
 Confirm: When + Meal	DONE	added after 3.5 at the developer's request
 History views + list delete	DONE	added after 3.5 at the developer's request: Day/Week/Month, metric selector, delete from the day list, GET /api/food/summaries; deployed
-UI tweaks + profile names	DONE (deploy pending migration)	Monday weeks, metric selector under the table, '+ Log a meal' button, CSV export, first/middle/last name
-Exercise logging + dashboard	DONE (deploy pending migration)	AI calories burned from activity + duration + profile; Day/Week/Month dashboard; burned/net line on the food day. app tests 249 (+6 live), web-ui tests 189. Cloud SQL needs migrations 24f9e89a4c3c and 9513bae23f63 BEFORE the app-service deploy
+UI tweaks + profile names	DONE, deployed	Monday weeks, metric selector under the table, '+ Log a meal' button, CSV export, first/middle/last name
+Exercise logging + dashboard	DONE, deployed	AI calories burned from activity + duration + profile; Day/Week/Month dashboard; burned/net line on the food day. app tests 249 (+6 live), web-ui tests 189. Cloud SQL app_db at 9513bae23f63; app-service-00005-gsr, web-ui-00009-rbd. Verified on Cloud Run: profile names, exercise estimate (30 min easy jog = MET 7.0, 286 kcal), save, list, week summary, duration rescale, delete, CORS
 
 Running locally:
 - .\startup-auth.bat [port]: starts Docker Desktop and the pg container, creates auth_db and auth_db_test if they are missing, creates .env if missing, runs alembic upgrade head, then uvicorn --reload on 8081.
