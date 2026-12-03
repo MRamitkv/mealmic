@@ -4,8 +4,10 @@ import { appApi, errorMessage } from "../api";
 import FormError from "../components/FormError";
 import type { ConfirmState, LogState } from "../draft";
 import { MEAL_LABELS, MEAL_TYPES, fromDateTimeLocalValue, mealTypeForHour, toDateTimeLocalValue } from "../meal";
+import { appendTranscript } from "../speech";
 import { toLocalIso } from "../time";
 import type { EstimateResponse, MealType } from "../types";
+import { useSpeech } from "../useSpeech";
 
 const MAX_TEXT = 500;
 
@@ -19,6 +21,7 @@ export default function LogPage() {
   const [mealTouched, setMealTouched] = useState(back !== null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const speech = useSpeech({ onFinal: (t) => setText((prev) => appendTranscript(prev, t, MAX_TEXT)) });
 
   function onTimeChange(value: string) {
     setEatenAtLocal(value);
@@ -28,6 +31,7 @@ export default function LogPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    speech.stop();
     const trimmed = text.trim();
     if (!trimmed) {
       setError("Describe what you ate, for example: 2 eggs and a slice of toast.");
@@ -68,6 +72,22 @@ export default function LogPage() {
             {text.length}/{MAX_TEXT}
           </span>
         </label>
+        {speech.supported && (
+          <div className="voice">
+            <button
+              type="button"
+              className={speech.listening ? "secondary listening" : "secondary"}
+              aria-pressed={speech.listening}
+              onClick={speech.listening ? speech.stop : speech.start}
+            >
+              {speech.listening ? "Stop" : "Speak"}
+            </button>
+            <span className="hint" aria-live="polite">
+              {speech.listening ? speech.interim || "Listening... say what you ate." : "Or tap Speak and say it."}
+            </span>
+          </div>
+        )}
+        {speech.error && <p className="error">{speech.error}</p>}
         <div className="row">
           <label>
             When

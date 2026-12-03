@@ -366,3 +366,21 @@ ul.entries li a:hover {
 button.danger {
   background: var(--danger);
 }
+
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+button.secondary {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+button.secondary.listening {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
