@@ -1,5 +1,5 @@
 MealMic: Implementation Guide
-Status (2026-12-03): PHASE 1 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
+Status (2026-12-03): PHASES 1 AND 2 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg). Next: Phase 3 (web-ui). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
 
 Audience: a developer or an AI coding agent (Claude Code, Gemini CLI). Every slice says which files to create, the exact contracts, and how to test it.
 
@@ -64,7 +64,8 @@ Slice	Status	Notes
 2.2 POST /api/food/estimate	DONE	live: '2 eggs and a slice of toast' gives 2 eggs (144) + 1 slice toast (75) = 219 kcal
 2.3 save entry	DONE	food_entries is migrated on local app_db only. Cloud SQL needs setup-cloudsql.ps1 -SkipGrants before the next deploy
 2.4 list/get/update/delete	DONE
-2.5 daily summary	DONE	Phase 2 code complete. Deploy (Cloud SQL migration 55da9d7ce0d8 + app-service) and the curl flow are next
+2.5 daily summary	DONE
+Phase 2 deploy	DONE	Cloud SQL app_db at 55da9d7ce0d8; app-service redeployed. Full flow verified on Cloud Run: estimate (Gemini), save, list, summary, re-estimate on text change, meal-type edit, delete, 404 for unknown IDs, OUT_OF_SCOPE/NOT_FOOD/401
 Phase 3	TODO
 
 Running locally:
@@ -89,7 +90,7 @@ Differences from the rest of this guide:
 - Cloud SQL users created with gcloud are members of cloudsqlsuperuser, which can open every database. deploy/cloudsql_setup.py revokes that membership; REVOKE CONNECT ... FROM PUBLIC alone is not enough.
 - Cloud Run lists two URLs per service (e.g. https://auth-service-717443276530.us-east1.run.app and https://auth-service-mtskuorurq-ue.a.run.app). Both work. The project number form is used everywhere; AUTH_URL (app) and AUTH_AUDIENCE (auth) must stay the same string.
 - Redeploy: gcloud run deploy <svc> --source .\<svc> --region us-east1 --service-account <svc-sa> --allow-unauthenticated --max-instances 1 --add-cloudsql-instances project-232ee661-5909-4559-b7b:us-east1:mealmic-pg --env-vars-file .\deploy\<auth|app>.env.yaml
-- Run new migrations against Cloud SQL with .\deploy\setup-cloudsql.ps1 -SkipGrants before you deploy code that needs them.
+- Run new migrations against Cloud SQL with .\deploy\setup-cloudsql.ps1 -SkipGrants before you deploy code that needs them. Check that the app-service output ends at the newest revision; once, a run did not apply food_entries and the deployed service returned 500 (relation does not exist) until it was rerun.
 - deploy/make-deploy-env.ps1 writes deploy/auth.env.yaml and deploy/app.env.yaml. It generates a NEW production JWT key, URL-encodes the DB passwords, and sets AUTH_AUDIENCE and AUTH_URL to the deterministic Cloud Run URL https://auth-service-717443276530.us-east1.run.app.
 - Local Postgres: the existing pg container publishes 5432 on a random host port (51086 at the time of writing), not 5432. startup-auth.bat detects the real port and sets DATABASE_URL and TEST_DATABASE_URL for that run. To fix it permanently, recreate the container with -p 5432:5432, reusing its data volume.
 - tests/conftest.py reads TEST_DATABASE_URL (default postgresql+psycopg://postgres:dev@localhost:5432/auth_db_test).
