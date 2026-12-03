@@ -87,3 +87,7 @@ export function circleDiameter(value: number, maxValue: number, maxD: number, mi
 export function formatValue(v: number, m: Metric): string {
   return m === "calories" ? Math.round(v).toLocaleString() : (Math.round(v * 10) / 10).toLocaleString();
 }
+
+/** What a week chart or month calendar plots: one value per day, plus how many entries made it. */
+export type SeriesPoint = { date: string; value: number; count: number };
+export type SeriesInfo = { label: string; unit: string; format: (v: number) => string };

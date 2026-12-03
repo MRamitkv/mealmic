@@ -44,6 +44,8 @@ export default function RangeView({ view, day, metric, today, onPick, onMetric }
   const total = data.days.reduce((s, d) => s + metricValue(d.totals, metric), 0);
   const avg = logged.length ? total / logged.length : 0;
   const target = metricTarget(data.targets, metric);
+  const points = data.days.map((d) => ({ date: d.date, value: metricValue(d.totals, metric), count: d.entry_count }));
+  const series = { label: info.label, unit: info.unit, format: (v: number) => formatValue(v, metric) };
 
   return (
     <section className={`card${stale ? " stale" : ""}`} aria-busy={stale}>
@@ -60,9 +62,9 @@ export default function RangeView({ view, day, metric, today, onPick, onMetric }
         )}
       </p>
       {view === "week" ? (
-        <WeekChart days={data.days} targets={data.targets} metric={metric} today={today} onPick={onPick} />
+        <WeekChart points={points} info={series} target={target} today={today} onPick={onPick} />
       ) : (
-        <MonthCalendar days={data.days} metric={metric} today={today} onPick={onPick} />
+        <MonthCalendar points={points} info={series} today={today} onPick={onPick} />
       )}
       <RangeTable days={data.days} start={data.start} end={data.end} />
       <div className="segmented metric-pick" role="radiogroup" aria-label="Measure">

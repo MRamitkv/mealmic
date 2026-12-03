@@ -94,3 +94,32 @@ export type DaySummary = {
 };
 
 export type RangeSummaryResponse = { start: string; end: string; targets: Targets | null; days: DaySummary[] };
+
+export type Intensity = "light" | "moderate" | "vigorous";
+
+export type ExerciseEstimateResponse = {
+  text: string;
+  activity: string;
+  duration_min: number;
+  met: number;
+  intensity: Intensity;
+  calories_burned: number;
+  disclaimer: string;
+};
+
+export type ExerciseEntry = {
+  id: string;
+  raw_text: string;
+  activity: string;
+  duration_min: number;
+  met: number;
+  intensity: Intensity;
+  calories_burned: number;
+  performed_at: string;
+  entry_date: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ExerciseDay = { date: string; calories_burned: number; duration_min: number; entry_count: number };
+export type ExerciseRangeResponse = { start: string; end: string; days: ExerciseDay[] };

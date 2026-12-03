@@ -55,7 +55,7 @@ const renderToday = (path = "/today", state?: unknown) =>
     </MemoryRouter>,
   );
 
-const requestedDays = () => fetchMock.mock.calls.map(([u]) => dayOf(String(u)));
+const requestedDays = () => fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/api/food/")).map(dayOf);
 
 describe("TodayPage", () => {
   it("loads today by default and shows progress vs targets", async () => {

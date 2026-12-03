@@ -10,6 +10,9 @@ export default function Layout() {
         <nav>
           <NavLink to="/today">Today</NavLink>
           <NavLink to="/log">Log</NavLink>
+          <NavLink to="/exercise" end={false}>
+            Exercise
+          </NavLink>
           <NavLink to="/profile">Profile</NavLink>
         </nav>
         <span className="who">

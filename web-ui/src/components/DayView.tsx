@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { appApi, errorMessage } from "../api";
 import { MEAL_LABELS, MEAL_TYPES } from "../meal";
 import { formatTime } from "../time";
-import type { EntryResponse, SummaryResponse } from "../types";
+import type { EntryResponse, ExerciseRangeResponse, SummaryResponse } from "../types";
 import Disclaimer from "./Disclaimer";
 import ProgressBar from "./ProgressBar";
 import TotalsGrid from "./TotalsGrid";
@@ -16,6 +16,16 @@ export default function DayView({ day, isToday, savedId }: { day: string; isToda
   const [reload, setReload] = useState(0);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [burned, setBurned] = useState<{ day: string; kcal: number; min: number } | null>(null);
+
+  // Exercise is optional context: if it fails to load, the food view still works.
+  useEffect(() => {
+    const controller = new AbortController();
+    appApi<ExerciseRangeResponse>(`/api/exercise/summaries?start=${day}&end=${day}`, { signal: controller.signal })
+      .then((r) => setBurned({ day, kcal: r.days[0]?.calories_burned ?? 0, min: r.days[0]?.duration_min ?? 0 }))
+      .catch(() => setBurned(null));
+    return () => controller.abort();
+  }, [day]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,12 +93,23 @@ export default function DayView({ day, isToday, savedId }: { day: string; isToda
                 </p>
               </>
             )}
+            {burned?.day === day && burned.kcal > 0 && (
+              <p className="burned" data-testid="burned-line">
+                <Link to={isToday ? "/exercise" : `/exercise?date=${day}`}>
+                  Burned {burned.kcal.toLocaleString()} kcal from exercise ({burned.min} min)
+                </Link>
+                <span className="muted">
+                  {" "}
+                  · Net {(current.summary.totals.calories - burned.kcal).toLocaleString()} kcal
+                </span>
+              </p>
+            )}
             <Disclaimer />
           </section>
 
           {current.entries.length === 0 ? (
             <p className="muted">
-              Nothing logged {isToday ? "today" : "on this day"}. <Link to="/log">Log a meal</Link>
+              Nothing logged {isToday ? "today" : "on this day"}.
             </p>
           ) : (
             MEAL_TYPES.map((meal) => {

@@ -3,6 +3,10 @@ import Layout from "./components/Layout";
 import RequireAuth from "./components/RequireAuth";
 import ConfirmPage from "./pages/ConfirmPage";
 import EntryPage from "./pages/EntryPage";
+import ExerciseConfirmPage from "./pages/ExerciseConfirmPage";
+import ExerciseEntryPage from "./pages/ExerciseEntryPage";
+import ExerciseLogPage from "./pages/ExerciseLogPage";
+import ExercisePage from "./pages/ExercisePage";
 import LogPage from "./pages/LogPage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -23,6 +27,10 @@ export default function App() {
           <Route path="/log" element={<LogPage />} />
           <Route path="/confirm" element={<ConfirmPage />} />
           <Route path="/entries/:id" element={<EntryPage />} />
+          <Route path="/exercise" element={<ExercisePage />} />
+          <Route path="/exercise/log" element={<ExerciseLogPage />} />
+          <Route path="/exercise/confirm" element={<ExerciseConfirmPage />} />
+          <Route path="/exercise/entries/:id" element={<ExerciseEntryPage />} />
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />
