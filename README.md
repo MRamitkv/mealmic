@@ -1,108 +1,69 @@
 # MealMic
 
-MealMic's backend service (`app-service`): a small FastAPI app built to run on Google Cloud Run. It talks to Gemini through Vertex AI and calls a separate auth service using Google-signed ID tokens.
-
-## Tech stack
-
-- Python 3.13, managed with [uv](https://docs.astral.sh/uv/)
-- FastAPI + Uvicorn
-- `google-genai` (Gemini on Vertex AI)
-- `google-auth` for service-to-service ID tokens
-- `httpx` for outbound HTTP
-- `pydantic-settings` for configuration
-
-## Project layout
+Proof of concept: two FastAPI services on Google Cloud Run in one repo. See `implementation.txt` for the slice-by-slice plan.
 
 ```
-.
-├── src/
-│   ├── app/
-│   │   ├── main.py        # FastAPI app and routes
-│   │   └── config.py      # Settings (env vars / .env)
-│   └── pythonproject/     # uv package stub (not used by the service)
-├── smoke_vertex.py        # One-off Vertex AI connectivity check
-├── Dockerfile             # Container image for Cloud Run
-├── .gcloudignore
-├── pyproject.toml
-└── uv.lock
+MealMic/
+├── auth-service/   # users, register/login, RS256 JWT issuing, JWKS, /internal/* for service calls
+├── app-service/    # app API, Gemini on Vertex AI, calls auth-service with Google ID tokens
+├── deploy/         # *.env.example.yaml (real *.env.yaml files are gitignored)
+├── startup-auth.bat  # local auth-service runner (Docker Postgres, migrations, port 8081)
+└── startup-app.bat   # local app-service runner (ADC setup + Vertex smoke test, port 8080)
 ```
 
-## API
+Each service is its own uv project with its own `.venv`, `uv.lock`, `Dockerfile` and `.env`. Run commands from inside the service folder.
 
-| Method | Path                | Description |
-|--------|---------------------|-------------|
-| GET    | `/health`           | Liveness check. Returns `{"status": "ok", "service": "app-service"}`. |
-| GET    | `/api/hello`        | Returns a greeting, plus the reply from the auth service's `/internal/ping`. If the auth service can't be reached, `auth` says `unavailable (...)` instead. |
-| GET    | `/api/vertex-check` | Sends a fixed prompt to the configured Gemini model and returns its reply. Use it to confirm Vertex AI access. |
+## Local prerequisites
 
-Interactive docs are at `/docs` while the server is running.
+- uv, gcloud CLI (`gcloud auth application-default login` for Vertex AI)
+- Postgres 16 in Docker, reachable on `localhost:5432` (user `postgres`, password `dev`), with databases
+  `auth_db`, `auth_db_test`, `app_db`, `app_db_test`.
 
-## Configuration
+## auth-service (port 8081)
 
-Settings come from environment variables, or from a `.env` file in the working directory. `.env` is gitignored.
+`.\startup-auth.bat [port]` does everything: starts Docker and the `pg` container, creates the databases and `.env` (with a new JWT key) if missing, applies migrations, and runs the service. If `pg` is not on host port 5432 it uses the real port for that run. Manually:
 
-| Variable       | Default                  | Purpose |
-|----------------|--------------------------|---------|
-| `AUTH_URL`     | `http://localhost:8081`  | Base URL of the auth service. Also used as the audience of the ID token. |
-| `GCP_PROJECT`  | *(set in `config.py`)*   | Google Cloud project for Vertex AI. |
-| `GCP_REGION`   | `us`                     | Vertex AI location. |
-| `GEMINI_MODEL` | `gemini-3.8-flash`       | Gemini model used by `/api/vertex-check`. |
-| `CORS_ORIGINS` | *(empty)*                | Comma-separated allowed origins, e.g. the web UI's URL. CORS is off when this is empty. |
-
-Example `.env`:
-
-```env
-AUTH_URL=http://localhost:8081
-GCP_PROJECT=your-gcp-project-id
-GCP_REGION=us
-GEMINI_MODEL=gemini-3.8-flash
-CORS_ORIGINS=http://localhost:5173
-```
-
-## Running locally
-
-Prerequisites: [uv](https://docs.astral.sh/uv/getting-started/installation/), and the [gcloud CLI](https://cloud.google.com/sdk/docs/install) for the Vertex AI and auth calls.
-
-```bash
-# Install dependencies
+```powershell
+cd auth-service
 uv sync
-
-# Log in with Application Default Credentials (needed for Vertex AI)
-gcloud auth application-default login
-
-# Start the server with auto-reload
-uv run uvicorn app.main:app --app-dir src --reload --port 8080
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8081
+uv run pytest -q
 ```
 
-Then open http://localhost:8080/health.
+`auth-service/.env` needs `JWT_PRIVATE_KEY_B64` (base64 of an RSA private key PEM). Tests generate their own key and use `auth_db_test`
+(override with `TEST_DATABASE_URL`).
 
-> **Note:** `/api/hello` gets its ID token from `google.oauth2.id_token.fetch_id_token`. That works on Cloud Run through the metadata server, and locally with service-account credentials. With your user credentials, the `auth` field will usually read `unavailable (...)`, which is expected.
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/health` | public |
+| POST | `/api/auth/register` | `{email, password, display_name}` → 201 TokenResponse, 409 `EMAIL_TAKEN` |
+| POST | `/api/auth/login` | `{email, password}` → 200 TokenResponse, 401 `INVALID_CREDENTIALS` |
+| GET | `/.well-known/jwks.json` | public signing key |
+| GET | `/internal/ping` | Google ID token from an `ALLOWED_CALLERS` service account |
+| GET | `/internal/users/{id}` | same protection |
 
-### Vertex AI smoke test
+Settings: `DATABASE_URL`, `JWT_PRIVATE_KEY_B64`, `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_TTL_MINUTES`, `AUTH_AUDIENCE`, `ALLOWED_CALLERS`, `CORS_ORIGINS`.
 
-```bash
-GCP_PROJECT=your-gcp-project-id uv run python smoke_vertex.py
+## app-service (port 8080)
+
+```powershell
+.\startup-app.bat [port]  # or:
+cd app-service
+uv sync
+uv run uvicorn app.main:app --reload --port 8080
+uv run pytest -q         # unit tests
+uv run pytest -m live    # calls real Vertex AI
 ```
 
-## Docker
+Endpoints: `/health`, `/api/hello` (pings auth-service; shows `unavailable` locally with user ADC, which is expected),
+`/api/vertex-check`. Settings: `AUTH_URL`, `GCP_PROJECT`, `GCP_REGION`, `GEMINI_MODEL`, `CORS_ORIGINS`.
 
-```bash
-docker build -t mealmic-app .
-docker run -p 8080:8080 --env-file .env mealmic-app
+## Deploy
+
+```powershell
+gcloud run deploy auth-service --source .\auth-service --region $REGION --service-account $AUTH_SA `
+  --allow-unauthenticated --max-instances 1 --add-cloudsql-instances $SQL_CONN --env-vars-file .\deploy\auth.env.yaml
+gcloud run deploy app-service --source .\app-service --region $REGION --service-account $APP_SA `
+  --allow-unauthenticated --max-instances 1 --env-vars-file .\deploy\app.env.yaml
 ```
-
-The container listens on `$PORT`, which defaults to `8080`, as Cloud Run expects.
-
-## Deploying to Cloud Run
-
-```bash
-gcloud run deploy app-service \
-  --source . \
-  --region <region> \
-  --set-env-vars AUTH_URL=<auth-service-url>,GCP_PROJECT=<project-id>,GCP_REGION=us,GEMINI_MODEL=gemini-3.8-flash
-```
-
-The service account the service runs as (e.g. `app-sa`) needs:
-
-- `roles/aiplatform.user`, to call Vertex AI
-- `roles/run.invoker` on the auth service, to call `/internal/ping`
