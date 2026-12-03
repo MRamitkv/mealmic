@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { TOKEN_KEY } from "../api";
+import type { ConfirmState } from "../draft";
+import { emptyNutrients } from "../nutrition";
+import { json, renderAt } from "../test-utils";
+import ConfirmPage from "./ConfirmPage";
+
+const DRAFT: ConfirmState = {
+  estimate: {
+    text: "2 eggs and a slice of toast",
+    items: [
+      { name: "egg", quantity: 2, unit: "piece", nutrients: { ...emptyNutrients(), calories: 156, protein_g: 12.6 } },
+      { name: "toast", quantity: 1, unit: "slice", nutrients: { ...emptyNutrients(), calories: 79, protein_g: 2.7 } },
+    ],
+    totals: { ...emptyNutrients(), calories: 235, protein_g: 15.3 },
+    disclaimer: "Values are rough AI estimates.",
+  },
+  eatenAt: "2026-12-02T08:15:00-05:00",
+  eatenAtLocal: "2026-12-02T08:15",
+  mealType: "breakfast",
+};
+
+let fetchMock: Mock<typeof fetch>;
+beforeEach(() => {
+  localStorage.setItem(TOKEN_KEY, "tok");
+  fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const probe = () => JSON.parse(screen.getByTestId("probe").textContent!);
+const total = () => screen.getByTestId("total-calories").textContent;
+
+describe("ConfirmPage", () => {
+  it("redirects to /log without a draft", () => {
+    renderAt(<ConfirmPage />, "/confirm");
+    expect(probe().path).toBe("/log");
+  });
+
+  it("shows items, totals and the disclaimer", () => {
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    expect((screen.getByLabelText("Name of item 1") as HTMLInputElement).value).toBe("egg");
+    expect(total()).toBe("235");
+    expect(screen.getByText("Values are rough AI estimates.")).toBeTruthy();
+  });
+
+  it("rescales from the original estimate as the quantity changes", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    const qty = screen.getByLabelText("Quantity of egg");
+    await user.clear(qty);
+    await user.type(qty, "3");
+    expect(total()).toBe("313"); // 234 + 79
+    await user.clear(qty);
+    await user.type(qty, "2");
+    expect(total()).toBe("235"); // back to the original, no drift
+  });
+
+  it("removes items", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.click(screen.getAllByRole("button", { name: "Remove" })[1]);
+    expect(total()).toBe("156");
+  });
+
+  it("saves the edited entry and goes to /today", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(201, { id: "e1", entry_date: "2026-12-02" }));
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    const name = screen.getByLabelText("Name of item 1");
+    await user.clear(name);
+    await user.type(name, "scrambled eggs ");
+    const qty = screen.getByLabelText("Quantity of scrambled eggs");
+    await user.clear(qty);
+    await user.type(qty, "3");
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/food\/entries$/);
+    const body = JSON.parse(init.body as string);
+    expect(body.raw_text).toBe("2 eggs and a slice of toast");
+    expect(body.eaten_at).toBe("2026-12-02T08:15:00-05:00");
+    expect(body.meal_type).toBe("breakfast");
+    expect(body.items).toHaveLength(2);
+    expect(body.items[0]).toMatchObject({ name: "scrambled eggs", quantity: 3, unit: "piece" });
+    expect(body.items[0].nutrients.calories).toBe(234);
+    expect(body.items[0].nutrients.protein_g).toBeCloseTo(18.9);
+    expect(probe()).toEqual({ path: "/today", state: { savedId: "e1", date: "2026-12-02" } });
+  });
+
+  it.each([["0"], ["5001"], ["abc"]])("blocks quantity %s", async (q) => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    const qty = screen.getByLabelText("Quantity of egg");
+    await user.clear(qty);
+    await user.type(qty, q);
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    expect(screen.getByRole("alert").textContent).toContain('Check "egg"');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks saving with no items", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    for (const b of screen.getAllByRole("button", { name: "Remove" })) await user.click(b);
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    expect(screen.getByRole("alert").textContent).toContain("at least one item");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("Back returns to /log with the form values", async () => {
+    const user = userEvent.setup();
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(probe()).toEqual({
+      path: "/log",
+      state: { text: "2 eggs and a slice of toast", eatenAtLocal: "2026-12-02T08:15", mealType: "breakfast" },
+    });
+  });
+
+  it("shows server errors and stays on the page", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(502, { detail: { code: "AI_UNAVAILABLE", message: "Try again." } }));
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Try again.");
+    expect(screen.getByRole("button", { name: "Save entry" })).toBeTruthy();
+  });
+});

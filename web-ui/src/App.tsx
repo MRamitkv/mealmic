@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import RequireAuth from "./components/RequireAuth";
+import ConfirmPage from "./pages/ConfirmPage";
+import LogPage from "./pages/LogPage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
@@ -18,8 +20,8 @@ export default function App() {
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route path="/today" element={<TodayPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/log" element={<PlaceholderPage title="Log a meal" slice="3.3" />} />
-          <Route path="/confirm" element={<PlaceholderPage title="Confirm" slice="3.3" />} />
+          <Route path="/log" element={<LogPage />} />
+          <Route path="/confirm" element={<ConfirmPage />} />
           <Route path="/entries/:id" element={<PlaceholderPage title="Entry" slice="3.4" />} />
         </Route>
       </Route>

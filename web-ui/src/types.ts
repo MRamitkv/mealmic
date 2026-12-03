@@ -37,3 +37,40 @@ export type ProfileResponse = ProfileRequest & {
   targets: Targets;
   updated_at: string;
 };
+
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+export type Unit = "cup" | "tbsp" | "tsp" | "fl_oz" | "oz" | "ml" | "g" | "piece" | "slice" | "bowl" | "serving";
+
+export type Nutrients = {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  sugar_g: number;
+  saturated_fat_g: number;
+  sodium_mg: number;
+  potassium_mg: number;
+  calcium_mg: number;
+  iron_mg: number;
+  vitamin_a_mcg: number;
+  vitamin_c_mg: number;
+  vitamin_d_mcg: number;
+  vitamin_b12_mcg: number;
+};
+
+export type FoodItem = { name: string; quantity: number; unit: Unit; nutrients: Nutrients };
+
+export type EstimateResponse = { text: string; items: FoodItem[]; totals: Nutrients; disclaimer: string };
+
+export type EntryResponse = {
+  id: string;
+  raw_text: string;
+  eaten_at: string;
+  entry_date: string;
+  meal_type: MealType;
+  items: FoodItem[];
+  totals: Nutrients;
+  created_at: string;
+  updated_at: string;
+};
