@@ -40,7 +40,11 @@ export type ExerciseConfirmState = {
   performedAtLocal: string; // datetime-local value
 };
 
-export type ExerciseLogState = { text: string; duration: string; performedAtLocal: string };
+export type ExerciseLogState = { text: string; performedAtLocal: string };
+
+/** The server keeps at most this many answers; older ones are dropped first. */
+export const MAX_ANSWERS = 3;
+export const MAX_ANSWER_LENGTH = 200;
 
 export function exerciseCsv(days: ExerciseDay[]): string {
   return toCsv([

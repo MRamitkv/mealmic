@@ -8,6 +8,8 @@ Intensity = Literal["light", "moderate", "vigorous"]
 DISCLAIMER = "Calories burned are rough AI estimates."
 MAX_DURATION = 600  # minutes
 MAX_CALORIES = 10000
+MAX_QUESTIONS = 3
+MAX_ACTIVITIES = 10
 
 
 def _text(t: str) -> str:
@@ -31,18 +33,31 @@ Calories = Annotated[int, Field(ge=0, le=MAX_CALORIES)]
 Met = Annotated[float, Field(ge=1, le=25)]
 
 
+class Answer(BaseModel):
+    question: Annotated[str, Field(max_length=300)]
+    answer: str  # checked by the guard, like text
+
+
 class ExerciseEstimateRequest(BaseModel):
     text: str  # checked by the guard, so failures return OUT_OF_SCOPE
-    duration_min: Duration
+    answers: Annotated[list[Answer], Field(max_length=MAX_QUESTIONS)] = []
 
 
-class ExerciseEstimateResponse(BaseModel):
-    text: str
+class EstimatedActivity(BaseModel):
     activity: str
     duration_min: int
     met: float
     intensity: Intensity
     calories_burned: int
+    assumptions: list[str]
+
+
+class ExerciseEstimateResponse(BaseModel):
+    """Either questions (the AI needs more detail; activities is empty) or one or more activities."""
+
+    text: str  # the description plus any answers: save this as raw_text
+    questions: list[str]
+    activities: list[EstimatedActivity]
     disclaimer: str = DISCLAIMER
 
 
@@ -54,6 +69,10 @@ class ExerciseCreate(BaseModel):
     intensity: Intensity
     calories_burned: Calories
     performed_at: AwareDatetime  # must carry the client's UTC offset
+
+
+class ExerciseBatchCreate(BaseModel):
+    entries: Annotated[list[ExerciseCreate], Field(min_length=1, max_length=MAX_ACTIVITIES)]
 
 
 class ExerciseUpdate(BaseModel):

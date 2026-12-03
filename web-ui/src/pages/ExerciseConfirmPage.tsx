@@ -13,51 +13,66 @@ import {
 } from "../exercise";
 import { fromDateTimeLocalValue } from "../meal";
 import { toLocalIso } from "../time";
-import type { ExerciseEntry } from "../types";
+import type { EstimatedActivity, ExerciseEntry } from "../types";
+
+type Row = { original: EstimatedActivity; name: string; duration: string };
 
 export default function ExerciseConfirmPage() {
   const navigate = useNavigate();
   const state = useLocation().state as ExerciseConfirmState | null;
-  const [activity, setActivity] = useState(state?.estimate.activity ?? "");
-  const [duration, setDuration] = useState(String(state?.estimate.duration_min ?? ""));
+  const [rows, setRows] = useState<Row[]>(
+    () => state?.estimate.activities.map((a) => ({ original: a, name: a.activity, duration: String(a.duration_min) })) ?? [],
+  );
   const [whenLocal, setWhenLocal] = useState(state?.performedAtLocal ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (!state) return <Navigate to="/exercise/log" replace />;
+  if (!state || state.estimate.activities.length === 0) return <Navigate to="/exercise/log" replace />;
   const est = state.estimate;
-  const minutes = parseDuration(duration);
-  const calories = minutes === null ? null : scaleCalories(est.calories_burned, est.duration_min, minutes);
+  // Calories always scale from the ORIGINAL estimate, so editing back and forth does not drift.
+  const calories = rows.map((r) => {
+    const minutes = parseDuration(r.duration);
+    return minutes === null ? null : scaleCalories(r.original.calories_burned, r.original.duration_min, minutes);
+  });
+  const total = calories.every((c) => c !== null) ? calories.reduce<number>((s, c) => s + (c ?? 0), 0) : null;
+
+  function update(i: number, patch: Partial<Row>) {
+    setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  }
 
   function backToLog() {
-    const back: ExerciseLogState = { text: est.text, duration, performedAtLocal: whenLocal || state!.performedAtLocal };
+    const back: ExerciseLogState = { text: est.text, performedAtLocal: whenLocal || state!.performedAtLocal };
     navigate("/exercise/log", { state: back });
   }
 
   async function save() {
-    const name = activity.trim();
-    if (!name) return setError("Give the activity a name.");
-    if (minutes === null || calories === null) return setError(`Duration must be a whole number of minutes from 1 to ${MAX_DURATION}.`);
+    if (rows.length === 0) return setError("Nothing to save. Go back and describe your exercise.");
+    if (rows.some((r) => !r.name.trim())) return setError("Give each activity a name.");
+    if (calories.some((c) => c === null)) return setError(`Duration must be a whole number of minutes from 1 to ${MAX_DURATION}.`);
     const when = fromDateTimeLocalValue(whenLocal);
     if (!when) return setError("Choose when you exercised.");
+    const performedAt = whenLocal === state!.performedAtLocal ? state!.performedAt : toLocalIso(when);
     setError(null);
     setBusy(true);
     try {
-      const entry = await appApi<ExerciseEntry>("/api/exercise/entries", {
+      const saved = await appApi<ExerciseEntry[]>("/api/exercise/entries/batch", {
         method: "POST",
         body: {
-          raw_text: est.text,
-          activity: name,
-          duration_min: minutes,
-          met: est.met,
-          intensity: est.intensity,
-          calories_burned: calories,
-          performed_at: whenLocal === state!.performedAtLocal ? state!.performedAt : toLocalIso(when),
+          entries: rows.map((r, i) => ({
+            raw_text: est.text,
+            activity: r.name.trim(),
+            duration_min: parseDuration(r.duration),
+            met: r.original.met,
+            intensity: r.original.intensity,
+            calories_burned: calories[i],
+            performed_at: performedAt,
+          })),
         },
       });
-      navigate(`/exercise${entry.entry_date === toLocalIso(new Date()).slice(0, 10) ? "" : `?date=${entry.entry_date}`}`, {
+      const day = saved[0].entry_date;
+      navigate(`/exercise${day === toLocalIso(new Date()).slice(0, 10) ? "" : `?date=${day}`}`, {
         replace: true,
-        state: { savedId: entry.id },
+        state: { savedId: saved[0].id },
       });
     } catch (err) {
       setError(errorMessage(err));
@@ -69,41 +84,64 @@ export default function ExerciseConfirmPage() {
     <>
       <h1>Confirm exercise</h1>
       <p className="muted">“{est.text}”</p>
-      <section className="card">
-        <label>
-          Activity
-          <input maxLength={100} value={activity} onChange={(e) => setActivity(e.target.value)} />
-        </label>
-        <div className="row">
+      {rows.map((r, i) => (
+        <section className="card" key={i} data-testid="activity">
+          <label>
+            Activity
+            <input maxLength={100} value={r.name} onChange={(e) => update(i, { name: e.target.value })} />
+          </label>
           <label>
             Duration (minutes)
-            <input inputMode="numeric" value={duration} onChange={(e) => setDuration(e.target.value)} />
+            <input inputMode="numeric" value={r.duration} onChange={(e) => update(i, { duration: e.target.value })} />
           </label>
-          <label>
-            When
-            <input type="datetime-local" value={whenLocal} onChange={(e) => setWhenLocal(e.target.value)} />
-          </label>
-        </div>
-        <dl className="totals">
-          <div>
-            <dt>Calories burned</dt>
-            <dd data-testid="confirm-calories">{calories === null ? "-" : `${calories.toLocaleString()} kcal`}</dd>
-          </div>
-          <div>
-            <dt>Intensity</dt>
-            <dd>{INTENSITY_LABELS[est.intensity]}</dd>
-          </div>
-          <div>
-            <dt>MET</dt>
-            <dd>{est.met}</dd>
-          </div>
-        </dl>
+          <dl className="totals">
+            <div>
+              <dt>Calories burned</dt>
+              <dd data-testid="activity-calories">{calories[i] === null ? "-" : `${calories[i]!.toLocaleString()} kcal`}</dd>
+            </div>
+            <div>
+              <dt>Intensity</dt>
+              <dd>{INTENSITY_LABELS[r.original.intensity]}</dd>
+            </div>
+            <div>
+              <dt>MET</dt>
+              <dd>{r.original.met}</dd>
+            </div>
+          </dl>
+          {r.original.assumptions.length > 0 && (
+            <div className="assumptions">
+              <p className="hint">The AI assumed:</p>
+              <ul>
+                {r.original.assumptions.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+              <p className="hint">If that's wrong, change the duration, or go Back and say it more precisely.</p>
+            </div>
+          )}
+          {rows.length > 1 && (
+            <button type="button" className="link" onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}>
+              Remove this activity
+            </button>
+          )}
+        </section>
+      ))}
+      <section className="card">
+        <label>
+          When
+          <input type="datetime-local" value={whenLocal} onChange={(e) => setWhenLocal(e.target.value)} />
+        </label>
+        {rows.length > 1 && (
+          <p>
+            Total: <strong data-testid="confirm-calories">{total === null ? "-" : `${total.toLocaleString()} kcal`}</strong>
+          </p>
+        )}
         <p className="hint">{EXERCISE_DISCLAIMER}</p>
       </section>
       <FormError message={error} />
       <div className="actions">
         <button type="button" onClick={save} disabled={busy}>
-          {busy ? "Saving..." : "Save exercise"}
+          {busy ? "Saving..." : rows.length > 1 ? `Save ${rows.length} activities` : "Save exercise"}
         </button>
         <button type="button" className="link" onClick={backToLog}>
           Back

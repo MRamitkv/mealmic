@@ -1,16 +1,23 @@
 import math
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.provider import LlmError, LlmProvider
-from app.ai.tasks import EXERCISE_ESTIMATE, ExerciseEstimate
+from app.ai.tasks import EXERCISE_ESTIMATE, ExerciseEstimate, LlmActivity
 from app.errors import api_error
 from app.exercise.schemas import (
+    MAX_ACTIVITIES,
     MAX_CALORIES,
+    MAX_DURATION,
+    MAX_QUESTIONS,
+    Answer,
+    EstimatedActivity,
+    ExerciseBatchCreate,
     ExerciseCreate,
     ExerciseDay,
     ExerciseEstimateResponse,
@@ -18,12 +25,15 @@ from app.exercise.schemas import (
     ExerciseResponse,
     ExerciseUpdate,
 )
-from app.food.guard import guard
+from app.food.guard import MAX_TEXT_LENGTH, guard, out_of_scope
 from app.models import ExerciseEntry, HealthProfile
 
 OUT_OF_SCOPE_MESSAGE = "I can only log exercise and physical activity. Try: '30 minutes of brisk walking'."
 INTENSITIES = ("light", "moderate", "vigorous")
 MAX_RANGE_DAYS = 62
+MAX_QUESTION_LENGTH = 300
+MAX_ANSWER_LENGTH = 200
+MAX_ASSUMPTIONS = 5
 
 
 def formula_calories(met: float, weight_kg: float, duration_min: int) -> float:
@@ -47,17 +57,68 @@ def ai_unavailable():
     return api_error(502, "AI_UNAVAILABLE", "Couldn't estimate calories burned right now. Please try again.")
 
 
+def _clean_question(q: str) -> str:
+    return " ".join(q.replace("<<<", "").replace(">>>", "").split())[:MAX_QUESTION_LENGTH]
+
+
+def _clean_answers(answers: Sequence[Answer]) -> list[tuple[str, str]]:
+    cleaned = []
+    for a in answers:
+        text = guard(a.answer, OUT_OF_SCOPE_MESSAGE)
+        if len(text) > MAX_ANSWER_LENGTH:
+            raise out_of_scope(OUT_OF_SCOPE_MESSAGE)
+        cleaned.append((_clean_question(a.question), text))
+    return cleaned
+
+
+def _with_answers(text: str, answers: list[tuple[str, str]]) -> str:
+    """The text to save as raw_text: the description, then the answers in brackets, at most 500 characters."""
+    if not answers:
+        return text
+    combined = f"{text} ({'; '.join(a for _, a in answers)})"
+    return combined if len(combined) <= MAX_TEXT_LENGTH else combined[: MAX_TEXT_LENGTH - 1] + "…"
+
+
+def _check_activity(raw: LlmActivity, weight_kg: float) -> EstimatedActivity | None:
+    """None when the duration is unusable; raises 502 for an unusable MET."""
+    met = raw.met if math.isfinite(raw.met) else 0.0
+    if not 1 <= met <= 25:
+        raise ai_unavailable()  # not a usable MET value; better to retry than to guess
+    if not math.isfinite(raw.duration_min) or _half_up(raw.duration_min) < 1:
+        return None
+    duration = min(_half_up(raw.duration_min), MAX_DURATION)
+    expected = formula_calories(met, weight_kg, duration)
+    calories = raw.calories_burned
+    # Trust the model's personalised number only while it stays near the standard formula.
+    if not math.isfinite(calories) or not 0.5 * expected <= calories <= 2 * expected:
+        calories = expected
+    intensity = raw.intensity.strip().lower()
+    if intensity not in INTENSITIES:
+        intensity = "light" if met < 3 else "moderate" if met < 6 else "vigorous"
+    name = " ".join(raw.activity.split())[:100] or "exercise"
+    assumptions = [a for a in (" ".join(x.split())[:200] for x in raw.assumptions) if a][:MAX_ASSUMPTIONS]
+    return EstimatedActivity(
+        activity=name,
+        duration_min=duration,
+        met=round(met, 1),
+        intensity=intensity,  # type: ignore[arg-type]
+        calories_burned=min(_half_up(calories), MAX_CALORIES),
+        assumptions=assumptions,
+    )
+
+
 def estimate(
-    db: Session, user_id: uuid.UUID, text: str, duration_min: int, provider: LlmProvider
+    db: Session, user_id: uuid.UUID, text: str, answers: Sequence[Answer], provider: LlmProvider
 ) -> ExerciseEstimateResponse:
     cleaned = guard(text, OUT_OF_SCOPE_MESSAGE)
+    qa = _clean_answers(answers)
     profile = db.get(HealthProfile, user_id)
     if profile is None:
         raise profile_required()
     weight_kg = float(profile.weight_kg)
     variables = {
         "text": cleaned,
-        "duration_min": str(duration_min),
+        "answers": " | ".join(f"Q: {q} A: {a}" for q, a in qa) or "none",
         "sex": profile.sex,
         "age": str(profile.age),
         "weight_kg": f"{weight_kg:g}",
@@ -69,36 +130,35 @@ def estimate(
         raise ai_unavailable()
     if not isinstance(raw, ExerciseEstimate):
         raise ai_unavailable()
-    if not raw.is_exercise or not raw.activity.strip():
+    if not raw.is_exercise:
         raise not_exercise()
 
-    met = raw.met if math.isfinite(raw.met) else 0.0
-    if not 1 <= met <= 25:
-        raise ai_unavailable()  # not a usable MET value; better to retry than to guess
-    expected = formula_calories(met, weight_kg, duration_min)
-    calories = raw.calories_burned
-    # Trust the model's personalised number only while it stays near the standard formula.
-    if not math.isfinite(calories) or not 0.5 * expected <= calories <= 2 * expected:
-        calories = expected
-    intensity = raw.intensity.strip().lower()
-    if intensity not in INTENSITIES:
-        intensity = "light" if met < 3 else "moderate" if met < 6 else "vigorous"
-    return ExerciseEstimateResponse(
-        text=cleaned,
-        activity=" ".join(raw.activity.split())[:100],
-        duration_min=duration_min,
-        met=round(met, 1),
-        intensity=intensity,  # type: ignore[arg-type]
-        calories_burned=min(_half_up(calories), MAX_CALORIES),
-    )
+    saved_text = _with_answers(cleaned, qa)
+    questions = [q for q in (_clean_question(q) for q in raw.questions) if q][:MAX_QUESTIONS]
+    if questions:
+        return ExerciseEstimateResponse(text=saved_text, questions=questions, activities=[])
+    if not raw.activities:
+        raise not_exercise()
+    activities: list[EstimatedActivity] = []
+    for item in raw.activities[:MAX_ACTIVITIES]:
+        checked = _check_activity(item, weight_kg)
+        if checked is None:
+            # The model gave no usable duration and did not ask: ask for it instead of assuming.
+            name = " ".join(item.activity.split())[:100] or "this activity"
+            questions.append(f"How long did you do {name}?")
+        else:
+            activities.append(checked)
+    if questions:
+        return ExerciseEstimateResponse(text=saved_text, questions=questions[:MAX_QUESTIONS], activities=[])
+    return ExerciseEstimateResponse(text=saved_text, questions=[], activities=activities)
 
 
 def to_response(e: ExerciseEntry) -> ExerciseResponse:
     return ExerciseResponse.model_validate(e, from_attributes=True)
 
 
-def create_entry(db: Session, user_id: uuid.UUID, body: ExerciseCreate) -> ExerciseResponse:
-    entry = ExerciseEntry(
+def _new_entry(user_id: uuid.UUID, body: ExerciseCreate) -> ExerciseEntry:
+    return ExerciseEntry(
         user_id=user_id,
         entry_date=body.performed_at.date(),  # local date, before any UTC conversion
         performed_at=body.performed_at,
@@ -109,10 +169,24 @@ def create_entry(db: Session, user_id: uuid.UUID, body: ExerciseCreate) -> Exerc
         intensity=body.intensity,
         calories_burned=body.calories_burned,
     )
+
+
+def create_entry(db: Session, user_id: uuid.UUID, body: ExerciseCreate) -> ExerciseResponse:
+    entry = _new_entry(user_id, body)
     db.add(entry)
     db.commit()
     db.refresh(entry)
     return to_response(entry)
+
+
+def create_entries(db: Session, user_id: uuid.UUID, body: ExerciseBatchCreate) -> list[ExerciseResponse]:
+    """All activities from one description, saved together or not at all."""
+    entries = [_new_entry(user_id, e) for e in body.entries]
+    db.add_all(entries)
+    db.commit()
+    for e in entries:
+        db.refresh(e)
+    return [to_response(e) for e in entries]
 
 
 def entry_not_found():
@@ -147,12 +221,21 @@ def update_entry(
         if "raw_text" in sent and body.raw_text is not None:
             entry.raw_text = body.raw_text
     elif "raw_text" in sent and body.raw_text is not None and body.raw_text != entry.raw_text:
-        est = estimate(db, user_id, body.raw_text, new_duration, provider)  # may raise 422/502: entry unchanged
-        entry.raw_text = est.text
-        entry.activity = est.activity
-        entry.met = est.met
-        entry.intensity = est.intensity
-        entry.calories_burned = est.calories_burned
+        # The duration is known here, so pass it as an answer; may raise 422/502: entry unchanged.
+        known = [Answer(question="How long, in minutes?", answer=f"{new_duration} minutes")]
+        est = estimate(db, user_id, body.raw_text, known, provider)
+        if est.questions:
+            raise api_error(422, "NEEDS_DETAILS", " ".join(est.questions))
+        if len(est.activities) != 1:
+            raise api_error(422, "ONE_ACTIVITY", "An entry holds one activity. Log the others as new exercise.")
+        act = est.activities[0]
+        entry.raw_text = body.raw_text
+        entry.activity = act.activity
+        entry.met = act.met
+        entry.intensity = act.intensity
+        entry.calories_burned = act.calories_burned
+        if act.duration_min != new_duration:
+            entry.calories_burned = min(_half_up(act.calories_burned * new_duration / act.duration_min), MAX_CALORIES)
     elif new_duration != entry.duration_min:
         # Calories scale with time at the same intensity.
         entry.calories_burned = min(_half_up(entry.calories_burned * new_duration / entry.duration_min), MAX_CALORIES)

@@ -39,45 +39,74 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const RUN_EST = { activity: "running, 6 mph", duration_min: 30, met: 9.8, intensity: "vigorous" as const, calories_burned: 400, assumptions: [] };
+const WALK_EST = {
+  activity: "walking, 3 mph", duration_min: 40, met: 3.5, intensity: "moderate" as const, calories_burned: 190,
+  assumptions: ["Assumed a walking pace of 3 mph."],
+};
+
 describe("log exercise", () => {
-  it("sends text and duration, then goes to confirm with the draft", async () => {
+  it("sends only the text (no duration field), then goes to confirm with the draft", async () => {
     const user = userEvent.setup();
-    const est = { text: "ran", activity: "running", duration_min: 30, met: 9.8, intensity: "vigorous", calories_burned: 400, disclaimer: "" };
+    const est = { text: "ran 30 minutes", questions: [], activities: [RUN_EST], disclaimer: "" };
     fetchMock.mockResolvedValueOnce(json(200, est));
     renderAt(<ExerciseLogPage />, "/exercise/log");
-    await user.type(screen.getByLabelText("What did you do?"), " ran ");
-    await user.type(screen.getByLabelText("Duration (minutes)"), "30");
+    expect(screen.queryByLabelText("Duration (minutes)")).toBeNull();
+    await user.type(screen.getByLabelText(/What did you do/), " ran 30 minutes ");
     const when = screen.getByLabelText("When");
     await user.clear(when);
     await user.type(when, "2026-12-02T07:00");
     await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/exercise\/estimate$/);
-    expect(bodyOf(0)).toEqual({ text: "ran", duration_min: 30 });
+    expect(bodyOf(0)).toEqual({ text: "ran 30 minutes", answers: [] });
     const p = probe();
     expect(p.path).toBe("/exercise/confirm");
     expect(p.state.estimate).toEqual(est);
     expect(p.state.performedAt).toMatch(/^2026-12-02T07:00:00[+-]\d{2}:\d{2}$/);
   });
 
-  it.each([["", "30", "Describe the activity"], ["walk", "0", "Duration must be"], ["walk", "1.5", "Duration must be"]])(
-    "validates text %j / duration %j",
-    async (text, duration, msg) => {
-      const user = userEvent.setup();
-      renderAt(<ExerciseLogPage />, "/exercise/log");
-      if (text) await user.type(screen.getByLabelText("What did you do?"), text);
-      await user.type(screen.getByLabelText("Duration (minutes)"), duration);
-      await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
-      expect(screen.getByRole("alert").textContent).toContain(msg);
-      expect(fetchMock).not.toHaveBeenCalled();
-    },
-  );
+  it("asks the AI's questions on the page and sends the answers back", async () => {
+    const user = userEvent.setup();
+    fetchMock
+      .mockResolvedValueOnce(json(200, { text: "went for a walk", questions: ["How long did you walk?"], activities: [], disclaimer: "" }))
+      .mockResolvedValueOnce(json(200, { text: "went for a walk (45 minutes)", questions: [], activities: [WALK_EST], disclaimer: "" }));
+    renderAt(<ExerciseLogPage />, "/exercise/log");
+    await user.type(screen.getByLabelText(/What did you do/), "went for a walk");
+    await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
+    const answer = await screen.findByLabelText("How long did you walk?");
+    await user.click(screen.getByRole("button", { name: "Send answers" }));
+    expect(screen.getByRole("alert").textContent).toContain("Answer each question");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await user.type(answer, "45 minutes");
+    await user.click(screen.getByRole("button", { name: "Send answers" }));
+    expect(bodyOf(1)).toEqual({ text: "went for a walk", answers: [{ question: "How long did you walk?", answer: "45 minutes" }] });
+    expect(probe().path).toBe("/exercise/confirm");
+  });
+
+  it("changing the description drops the questions", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(200, { text: "walk", questions: ["How long did you walk?"], activities: [], disclaimer: "" }));
+    renderAt(<ExerciseLogPage />, "/exercise/log");
+    await user.type(screen.getByLabelText(/What did you do/), "walk");
+    await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
+    await screen.findByLabelText("How long did you walk?");
+    await user.type(screen.getByLabelText(/What did you do/), "ed 20 minutes");
+    expect(screen.queryByLabelText("How long did you walk?")).toBeNull();
+  });
+
+  it("validates the text", async () => {
+    const user = userEvent.setup();
+    renderAt(<ExerciseLogPage />, "/exercise/log");
+    await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
+    expect(screen.getByRole("alert").textContent).toContain("Say or type what you did");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it("links to the profile when the server needs one", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(json(422, { detail: { code: "PROFILE_REQUIRED", message: "Set up your profile first." } }));
     renderAt(<ExerciseLogPage />, "/exercise/log");
-    await user.type(screen.getByLabelText("What did you do?"), "walk");
-    await user.type(screen.getByLabelText("Duration (minutes)"), "30");
+    await user.type(screen.getByLabelText(/What did you do/), "walk");
     await user.click(screen.getByRole("button", { name: "Estimate calories burned" }));
     expect((await screen.findByRole("alert")).textContent).toBe("Set up your profile first.");
     expect(screen.getByRole("link", { name: "Set up your profile" }).getAttribute("href")).toBe("/profile");
@@ -86,7 +115,7 @@ describe("log exercise", () => {
 
 describe("confirm exercise", () => {
   const DRAFT: ExerciseConfirmState = {
-    estimate: { text: "ran", activity: "running, 6 mph", duration_min: 30, met: 9.8, intensity: "vigorous", calories_burned: 400, disclaimer: "" },
+    estimate: { text: "ran 30 minutes", questions: [], activities: [RUN_EST], disclaimer: "" },
     performedAt: "2026-12-02T07:00:00-05:00",
     performedAtLocal: "2026-12-02T07:00",
   };
@@ -96,21 +125,38 @@ describe("confirm exercise", () => {
     expect(probe().path).toBe("/exercise/log");
   });
 
-  it("rescales calories with the duration and saves the entry", async () => {
+  it("rescales calories with the duration and saves through the batch endpoint", async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(json(201, { ...RUN, id: "new", entry_date: "2026-12-02" }));
+    fetchMock.mockResolvedValueOnce(json(201, [{ ...RUN, id: "new", entry_date: "2026-12-02" }]));
     renderAt(<ExerciseConfirmPage />, "/exercise/confirm", DRAFT);
-    expect(screen.getByTestId("confirm-calories").textContent).toBe("400 kcal");
+    expect(screen.getByTestId("activity-calories").textContent).toBe("400 kcal");
     const dur = screen.getByLabelText("Duration (minutes)");
     await user.clear(dur);
     await user.type(dur, "45");
-    expect(screen.getByTestId("confirm-calories").textContent).toBe("600 kcal");
+    expect(screen.getByTestId("activity-calories").textContent).toBe("600 kcal");
     await user.click(screen.getByRole("button", { name: "Save exercise" }));
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/exercise\/entries\/batch$/);
     expect(bodyOf(0)).toEqual({
-      raw_text: "ran", activity: "running, 6 mph", duration_min: 45, met: 9.8, intensity: "vigorous",
-      calories_burned: 600, performed_at: "2026-12-02T07:00:00-05:00",
+      entries: [{
+        raw_text: "ran 30 minutes", activity: "running, 6 mph", duration_min: 45, met: 9.8, intensity: "vigorous",
+        calories_burned: 600, performed_at: "2026-12-02T07:00:00-05:00",
+      }],
     });
     expect(probe()).toEqual({ path: "/exercise", state: { savedId: "new" } });
+  });
+
+  it("shows each activity with the AI's assumptions, totals them, and can remove one", async () => {
+    const user = userEvent.setup();
+    const draft = { ...DRAFT, estimate: { ...DRAFT.estimate, activities: [WALK_EST, RUN_EST] } };
+    fetchMock.mockResolvedValueOnce(json(201, [{ ...WALK, id: "w" }]));
+    renderAt(<ExerciseConfirmPage />, "/exercise/confirm", draft);
+    expect(screen.getAllByTestId("activity")).toHaveLength(2);
+    expect(screen.getByText("Assumed a walking pace of 3 mph.")).toBeTruthy();
+    expect(screen.getByTestId("confirm-calories").textContent).toBe("590 kcal");
+    await user.click(screen.getAllByRole("button", { name: "Remove this activity" })[1]);
+    expect(screen.getAllByTestId("activity")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Save exercise" }));
+    expect(bodyOf(0).entries.map((e: { activity: string }) => e.activity)).toEqual(["walking, 3 mph"]);
   });
 });
 

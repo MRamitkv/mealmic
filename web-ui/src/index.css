@@ -713,3 +713,43 @@ button.small {
     gap: 0.6rem;
   }
 }
+
+/* Exercise: questions the AI needs answered, and the assumptions it made. */
+fieldset.questions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+fieldset.questions legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+fieldset.questions > div {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+fieldset.questions > div label {
+  flex: 1;
+}
+
+.assumptions {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.75rem;
+}
+
+.assumptions p {
+  margin: 0;
+}
+
+.assumptions ul {
+  margin: 0.25rem 0;
+  padding-left: 1.1rem;
+}

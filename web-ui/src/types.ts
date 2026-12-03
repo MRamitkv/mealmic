@@ -97,15 +97,24 @@ export type RangeSummaryResponse = { start: string; end: string; targets: Target
 
 export type Intensity = "light" | "moderate" | "vigorous";
 
-export type ExerciseEstimateResponse = {
-  text: string;
+export type EstimatedActivity = {
   activity: string;
   duration_min: number;
   met: number;
   intensity: Intensity;
   calories_burned: number;
+  assumptions: string[];
+};
+
+/** Either questions (the AI needs more detail; activities is empty) or one or more activities. */
+export type ExerciseEstimateResponse = {
+  text: string; // the description plus any answers: save this as raw_text
+  questions: string[];
+  activities: EstimatedActivity[];
   disclaimer: string;
 };
+
+export type ExerciseAnswer = { question: string; answer: string };
 
 export type ExerciseEntry = {
   id: string;

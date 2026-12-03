@@ -8,6 +8,7 @@ from app.ai.provider import LlmProvider, get_llm_provider
 from app.db import get_db
 from app.exercise import service
 from app.exercise.schemas import (
+    ExerciseBatchCreate,
     ExerciseCreate,
     ExerciseEstimateRequest,
     ExerciseEstimateResponse,
@@ -27,7 +28,8 @@ def estimate(
     db: Session = Depends(get_db),
     provider: LlmProvider = Depends(get_llm_provider),
 ) -> ExerciseEstimateResponse:
-    return service.estimate(db, user.id, body.text, body.duration_min, provider)
+    """Returns questions when the AI needs more detail (send the answers back), otherwise the activities."""
+    return service.estimate(db, user.id, body.text, body.answers, provider)
 
 
 @router.post("/entries", status_code=status.HTTP_201_CREATED, response_model=ExerciseResponse)
@@ -35,6 +37,13 @@ def create_entry(
     body: ExerciseCreate, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> ExerciseResponse:
     return service.create_entry(db, user.id, body)
+
+
+@router.post("/entries/batch", status_code=status.HTTP_201_CREATED, response_model=list[ExerciseResponse])
+def create_entries(
+    body: ExerciseBatchCreate, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[ExerciseResponse]:
+    return service.create_entries(db, user.id, body)
 
 
 @router.get("/entries", response_model=list[ExerciseResponse])

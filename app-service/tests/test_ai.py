@@ -43,11 +43,12 @@ def test_registry() -> None:
 
 def test_exercise_prompt_has_profile_and_fenced_text() -> None:
     prompt = EXERCISE_ESTIMATE.prompt_template.format(
-        text="ran", duration_min="30", sex="male", age="30", weight_kg="81.65", height_cm="177.8"
+        text="walked", answers="Q: How long? A: 30 minutes", sex="male", age="30", weight_kg="81.65", height_cm="177.8"
     )
     assert "Person: male, 30 years, 81.65 kg, 177.8 cm." in prompt
-    assert "Duration: 30 minutes." in prompt
-    assert prompt.endswith("Activity description: <<<ran>>>")
+    assert "Answers to earlier questions: <<<Q: How long? A: 30 minutes>>>" in prompt
+    assert "How long did you walk?" in prompt  # the model asks instead of guessing a duration
+    assert prompt.endswith("Activity description: <<<walked>>>")
 
 
 def test_prompt_wraps_user_text_as_data() -> None:
