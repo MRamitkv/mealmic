@@ -4,6 +4,7 @@ import RequireAuth from "./components/RequireAuth";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
+import ProfilePage from "./pages/ProfilePage";
 import RegisterPage from "./pages/RegisterPage";
 import TodayPage from "./pages/TodayPage";
 
@@ -16,7 +17,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to="/today" replace />} />
           <Route path="/today" element={<TodayPage />} />
-          <Route path="/profile" element={<PlaceholderPage title="Profile" slice="3.2" />} />
+          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/log" element={<PlaceholderPage title="Log a meal" slice="3.3" />} />
           <Route path="/confirm" element={<PlaceholderPage title="Confirm" slice="3.3" />} />
           <Route path="/entries/:id" element={<PlaceholderPage title="Entry" slice="3.4" />} />
