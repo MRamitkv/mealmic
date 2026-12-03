@@ -302,3 +302,67 @@ ul.entries li.highlight {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.day-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.day-nav h1 {
+  margin: 0;
+}
+
+.date-pick {
+  margin-left: auto;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.progress-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.bar {
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.bar.over span {
+  background: var(--danger);
+}
+
+.meal h2 {
+  display: flex;
+  justify-content: space-between;
+  margin: 1.25rem 0 0.25rem;
+}
+
+ul.entries li a {
+  color: inherit;
+  text-decoration: none;
+}
+
+ul.entries li a:hover {
+  text-decoration: underline;
+}
+
+button.danger {
+  background: var(--danger);
+}

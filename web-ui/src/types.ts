@@ -74,3 +74,11 @@ export type EntryResponse = {
   created_at: string;
   updated_at: string;
 };
+
+export type SummaryResponse = {
+  date: string;
+  targets: Targets | null;
+  totals: Nutrients;
+  by_meal: Record<MealType, number>;
+  entry_count: number;
+};

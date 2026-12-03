@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { toLocalIso, todayLocal } from "./time";
+import { addDays, isValidDay, toLocalIso, todayLocal } from "./time";
 
 function fakeDate(local: [number, number, number, number, number], offsetMinutesEastOfUtc: number): Date {
   const [y, mo, d, h, mi] = local;
@@ -37,4 +37,26 @@ describe("todayLocal", () => {
   it("returns YYYY-MM-DD", () => {
     expect(todayLocal()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
+});
+
+
+describe("addDays", () => {
+  it.each([
+    ["2026-12-02", 1, "2026-12-03"],
+    ["2026-12-31", 1, "2027-01-01"],
+    ["2026-03-01", -1, "2026-02-28"],
+    ["2028-03-01", -1, "2028-02-29"],
+    ["2026-12-02", -7, "2026-11-25"],
+  ])("%s %+i -> %s", (day, n, expected) => {
+    expect(addDays(day, n)).toBe(expected);
+  });
+});
+
+describe("isValidDay", () => {
+  it.each([["2026-12-02", true], ["2026-02-30", false], ["2026-13-01", false], ["12/02/2026", false], ["", false], [null, false]])(
+    "%s -> %s",
+    (day, ok) => {
+      expect(isValidDay(day)).toBe(ok);
+    },
+  );
 });
