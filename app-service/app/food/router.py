@@ -13,6 +13,7 @@ from app.food.schemas import (
     EntryUpdate,
     EstimateRequest,
     EstimateResponse,
+    RangeSummaryResponse,
     SummaryResponse,
 )
 from app.security.current_user import CurrentUser, get_current_user
@@ -74,3 +75,14 @@ def daily_summary(
     day: date = Query(alias="date"), user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> SummaryResponse:
     return service.daily_summary(db, user.id, day)
+
+
+@router.get("/summaries", response_model=RangeSummaryResponse)
+def range_summary(
+    start: date,
+    end: date,
+    user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RangeSummaryResponse:
+    """Per-day totals for start..end inclusive (at most 62 days), for week and month views."""
+    return service.range_summary(db, user.id, start, end)

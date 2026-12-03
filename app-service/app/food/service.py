@@ -1,6 +1,7 @@
 import math
 import uuid
-from datetime import date
+from collections import defaultdict
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,8 +21,10 @@ from app.food.schemas import (
     EntryUpdate,
     EstimateResponse,
     FoodItem,
+    DaySummary,
     MealType,
     Nutrients,
+    RangeSummaryResponse,
     SummaryResponse,
 )
 from app.models import FoodEntry, HealthProfile
@@ -186,22 +189,62 @@ def delete_entry(db: Session, user_id: uuid.UUID, entry_id: uuid.UUID) -> None:
 MEAL_TYPES: tuple[MealType, ...] = ("breakfast", "lunch", "dinner", "snack")
 
 
-def daily_summary(db: Session, user_id: uuid.UUID, day: date) -> SummaryResponse:
-    entries = db.scalars(
-        select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.entry_date == day)
-    ).all()
+MAX_RANGE_DAYS = 62
+
+
+def _summarize_day(day: date, entries: list[FoodEntry]) -> DaySummary:
     entry_totals = [Nutrients.model_validate(e.totals) for e in entries]
     day_totals = Nutrients(
         **{f: _round(sum(getattr(t, f) for t in entry_totals), _decimals(f)) for f in NUTRIENT_FIELDS}
     )
-    by_meal = {m: 0 for m in MEAL_TYPES}
+    by_meal = {m: 0.0 for m in MEAL_TYPES}
     for e, t in zip(entries, entry_totals):
         by_meal[e.meal_type] += t.calories  # type: ignore[index]
+    return DaySummary(
+        date=day,
+        totals=day_totals,
+        by_meal={m: int(_round(c, 0)) for m, c in by_meal.items()},
+        entry_count=len(entries),
+    )
+
+
+def daily_summary(db: Session, user_id: uuid.UUID, day: date) -> SummaryResponse:
+    entries = list(
+        db.scalars(select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.entry_date == day)).all()
+    )
+    s = _summarize_day(day, entries)
     profile = db.get(HealthProfile, user_id)
     return SummaryResponse(
         date=day,
         targets=targets_for(profile) if profile else None,
-        totals=day_totals,
-        by_meal={m: int(_round(c, 0)) for m, c in by_meal.items()},
-        entry_count=len(entries),
+        totals=s.totals,
+        by_meal=s.by_meal,
+        entry_count=s.entry_count,
+    )
+
+
+def invalid_range(message: str):
+    return api_error(422, "INVALID_RANGE", message)
+
+
+def range_summary(db: Session, user_id: uuid.UUID, start: date, end: date) -> RangeSummaryResponse:
+    if end < start:
+        raise invalid_range("end must be on or after start.")
+    span = (end - start).days + 1
+    if span > MAX_RANGE_DAYS:
+        raise invalid_range(f"A range can cover at most {MAX_RANGE_DAYS} days.")
+    rows = db.scalars(
+        select(FoodEntry).where(
+            FoodEntry.user_id == user_id, FoodEntry.entry_date >= start, FoodEntry.entry_date <= end
+        )
+    ).all()
+    by_day: dict[date, list[FoodEntry]] = defaultdict(list)
+    for e in rows:
+        by_day[e.entry_date].append(e)
+    profile = db.get(HealthProfile, user_id)
+    return RangeSummaryResponse(
+        start=start,
+        end=end,
+        targets=targets_for(profile) if profile else None,
+        days=[_summarize_day(d, by_day.get(d, [])) for d in (start + timedelta(days=i) for i in range(span))],
     )

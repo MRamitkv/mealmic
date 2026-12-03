@@ -115,3 +115,17 @@ class SummaryResponse(BaseModel):
     totals: Nutrients
     by_meal: dict[MealType, int]  # calories per meal; all four keys are always present
     entry_count: int
+
+
+class DaySummary(BaseModel):
+    date: date
+    totals: Nutrients
+    by_meal: dict[MealType, int]
+    entry_count: int
+
+
+class RangeSummaryResponse(BaseModel):
+    start: date
+    end: date
+    targets: TargetsOut | None
+    days: list[DaySummary]  # every date from start to end, in order; days without entries are zeros
