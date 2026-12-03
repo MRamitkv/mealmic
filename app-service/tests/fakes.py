@@ -4,6 +4,9 @@ from typing import Any
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import BaseModel
+
+from app.ai.provider import TaskSpec
 
 TEST_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 TEST_PUBLIC_KEY = TEST_KEY.public_key()
@@ -32,3 +35,21 @@ def make_token(
 
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+class FakeLlmProvider:
+    """Returns a fixed result (or raises it, if it is an exception) and records every call."""
+
+    def __init__(self, result: BaseModel | Exception) -> None:
+        self.result = result
+        self.calls: list[tuple[str, dict[str, str]]] = []
+
+    @property
+    def call_count(self) -> int:
+        return len(self.calls)
+
+    def generate(self, task: TaskSpec, variables: dict[str, str]) -> BaseModel:
+        self.calls.append((task.name, dict(variables)))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     gcp_project: str = "project-232ee661-5909-4559-b7b"
     gcp_region: str = "us"
     gemini_model: str = "gemini-3.8-flash"
+    llm_provider: str = "gemini"
     cors_origins: str = ""  # comma-separated, e.g. the web-ui URL later
 
     @property

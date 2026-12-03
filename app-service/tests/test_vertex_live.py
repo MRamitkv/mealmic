@@ -9,3 +9,25 @@ def test_vertex_check_live(client: TestClient) -> None:
     r = client.get("/api/vertex-check", headers=bearer(make_token()))
     assert r.status_code == 200
     assert r.json()["reply"]
+
+
+@pytest.mark.live
+def test_nutrition_estimate_live() -> None:
+    from app.ai.gemini_vertex import GeminiVertexProvider
+    from app.ai.tasks import NUTRITION_ESTIMATE, NutritionEstimate
+
+    result = GeminiVertexProvider().generate(NUTRITION_ESTIMATE, {"text": "2 boiled eggs"})
+    assert isinstance(result, NutritionEstimate)
+    assert result.is_food is True
+    assert len(result.items) >= 1
+    total = sum(i.nutrients.calories for i in result.items)
+    assert 100 <= total <= 200, total
+
+
+@pytest.mark.live
+def test_not_food_live() -> None:
+    from app.ai.gemini_vertex import GeminiVertexProvider
+    from app.ai.tasks import NUTRITION_ESTIMATE
+
+    result = GeminiVertexProvider().generate(NUTRITION_ESTIMATE, {"text": "my car needs new tires"})
+    assert result.is_food is False

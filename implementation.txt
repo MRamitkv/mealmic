@@ -36,14 +36,15 @@ MealMic/
     app/profile/units.py, targets.py   # lb/kg, ft-in/cm; Mifflin-St Jeor + macro targets (pure functions)
     app/profile/schemas.py, router.py  # GET/PUT /api/profile
     app/clients/auth_client.py # service ID token (cached) + GET auth-service /internal/users/{id}
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_vertex_live.py (@pytest.mark.live)
+    app/ai/provider.py, gemini_vertex.py, tasks.py   # LlmProvider strategy, Gemini on Vertex, nutrition-estimate task
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_ai.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 82 unit tests, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 95 unit tests, plus 3 live tests (vertex-check, nutrition estimate, not-food)
 0.2 Service-to-service on Cloud Run	DONE	/api/hello returns "pong from auth-service" on Cloud Run
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -58,7 +59,9 @@ Slice	Status	Notes
 1.10 profile endpoints	DONE	verified end to end: login on auth-service, then GET 404, PUT, GET, 422 on app-service
 1.11 internal user lookup	DONE	the app side falls back to the JWT name locally; the real lookup can only be verified on Cloud Run
 1.12 deploy app-service	DONE	Deployed revision app-service-00001-rf6 as app-sa. The guide's end-to-end check passed: login, /api/me, profile 404/PUT/GET (display_name from auth-service /internal/users, 200 in the logs), vertex-check, and 401s without a token
-Phase 2, Phase 3	TODO
+2.1 AI module	DONE	live: '2 boiled eggs' is 100-200 kcal; 'my car needs new tires' gives is_food=false
+2.2 POST /api/food/estimate	NEXT
+2.3-2.5, Phase 3	TODO
 
 Running locally:
 - .\startup-auth.bat [port]: starts Docker Desktop and the pg container, creates auth_db and auth_db_test if they are missing, creates .env if missing, runs alembic upgrade head, then uvicorn --reload on 8081.
@@ -918,7 +921,7 @@ Invoke-RestMethod -Method Put -Uri "$APP_URL/api/profile" -Headers $H -ContentTy
   -Body '{"age":30,"sex":"male","height_ft":5,"height_in":10,"weight_lb":180,"activity_level":"moderate","goal":"maintain"}'
 Invoke-RestMethod -Uri "$APP_URL/api/profile" -Headers $H    # display_name comes from auth-service
 Phase 2: food logging
-2.1 AI module (strategy and task registry)
+2.1 AI module (strategy and task registry) [DONE]
 ●	File app/ai/provider.py:
 
 from dataclasses import dataclass
