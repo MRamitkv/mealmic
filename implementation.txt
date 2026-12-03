@@ -1,5 +1,5 @@
 MealMic: Implementation Guide
-Status (2026-12-03): PHASES 1 AND 2 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg), web-ui: https://web-ui-717443276530.us-east1.run.app. Next: Phase 3 screens (3.1 login/register). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
+Status (2026-12-03): PHASES 1 AND 2 COMPLETE AND DEPLOYED. auth-service: https://auth-service-717443276530.us-east1.run.app, app-service: https://app-service-717443276530.us-east1.run.app (us-east1, Cloud SQL mealmic-pg), web-ui: https://web-ui-717443276530.us-east1.run.app. Next: Phase 3 screens (3.2 profile). History: repo restructured into auth-service/ and app-service/. auth-service slices 0.1 and 1.1-1.5 (plus the auth-service half of 1.11) are implemented and tested locally; auth-service is NOT deployed yet. app-service code moved unchanged and /api/vertex-check still works. See "Implementation status" below.
 
 Audience: a developer or an AI coding agent (Claude Code, Gemini CLI). Every slice says which files to create, the exact contracts, and how to test it.
 
@@ -67,7 +67,9 @@ Slice	Status	Notes
 2.4 list/get/update/delete	DONE
 2.5 daily summary	DONE
 Phase 2 deploy	DONE	Cloud SQL app_db at 55da9d7ce0d8; app-service redeployed. Full flow verified on Cloud Run: estimate (Gemini), save, list, summary, re-estimate on text change, meal-type edit, delete, 404 for unknown IDs, OUT_OF_SCOPE/NOT_FOOD/401
-Phase 3	TODO
+3.1 login and register	DONE	deployed (web-ui-00002-nm6); 15 Vitest unit tests for api.ts/time.ts; browser check by the developer pending
+3.2 profile screen	NEXT
+3.3-3.5	TODO
 
 Running locally:
 - .\startup-auth.bat [port]: starts Docker Desktop and the pg container, creates auth_db and auth_db_test if they are missing, creates .env if missing, runs alembic upgrade head, then uvicorn --reload on 8081.
@@ -93,6 +95,7 @@ Differences from the rest of this guide:
 - Redeploy: gcloud run deploy <svc> --source .\<svc> --region us-east1 --service-account <svc-sa> --allow-unauthenticated --max-instances 1 --add-cloudsql-instances project-232ee661-5909-4559-b7b:us-east1:mealmic-pg --env-vars-file .\deploy\<auth|app>.env.yaml
 - Run new migrations against Cloud SQL with .\deploy\setup-cloudsql.ps1 -SkipGrants before you deploy code that needs them. Check that the app-service output ends at the newest revision; once, a run did not apply food_entries and the deployed service returned 500 (relation does not exist) until it was rerun.
 - web-ui local dev: cd web-ui; npm install; npm run dev (http://localhost:5173). Deploy: gcloud run deploy web-ui --source .\web-ui --region us-east1 --allow-unauthenticated --max-instances 1. The Dockerfile builds with node:22-alpine (local Node is 26); this was verified with a local docker build.
+- web-ui (3.1): api.ts only treats a 401 as 'session expired' (clear the token, go to /login) when the request carried a token. A 401 from login itself is shown as an error. The token, user and expiry are kept in localStorage (mealmic_token, mealmic_user, mealmic_token_expires_at); an expired token is dropped on load. After register the app goes to /profile, because targets need a profile. Tests: cd web-ui; npm test.
 - CORS_ORIGINS was changed on the live services with gcloud run services update --update-env-vars. A later deploy with --env-vars-file REPLACES all env vars, so deploy/auth.env.yaml and deploy/app.env.yaml must carry the same CORS_ORIGINS. make-deploy-env.ps1 now defaults to it.
 - deploy/make-deploy-env.ps1 writes deploy/auth.env.yaml and deploy/app.env.yaml. It generates a NEW production JWT key, URL-encodes the DB passwords, and sets AUTH_AUDIENCE and AUTH_URL to the deterministic Cloud Run URL https://auth-service-717443276530.us-east1.run.app.
 - Local Postgres: the existing pg container publishes 5432 on a random host port (51086 at the time of writing), not 5432. startup-auth.bat detects the real port and sets DATABASE_URL and TEST_DATABASE_URL for that run. To fix it permanently, recreate the container with -p 5432:5432, reusing its data volume.
