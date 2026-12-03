@@ -57,3 +57,18 @@ def test_estimate_endpoint_not_food_live(client: TestClient) -> None:
     r = client.post("/api/food/estimate", json={"text": "my car needs new tires"}, headers=bearer(make_token()))
     assert r.status_code == 422
     assert r.json()["detail"]["code"] == "NOT_FOOD"
+
+
+@pytest.mark.live
+def test_exercise_estimate_live(client: TestClient) -> None:
+    h = bearer(make_token())
+    profile = {"age": 30, "sex": "male", "height_ft": 5, "height_in": 10, "weight_lb": 180,
+               "activity_level": "moderate", "goal": "maintain"}
+    assert client.put("/api/profile", json=profile, headers=h).status_code == 200
+    r = client.post("/api/exercise/estimate", json={"text": "jogging at an easy pace", "duration_min": 30}, headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert 4 <= body["met"] <= 12
+    assert 150 <= body["calories_burned"] <= 500  # ~81.65 kg, 30 min
+    r = client.post("/api/exercise/estimate", json={"text": "I ate a sandwich", "duration_min": 30}, headers=h)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "NOT_EXERCISE"

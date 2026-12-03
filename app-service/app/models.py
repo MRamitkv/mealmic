@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Date, Index, Numeric, SmallInteger, String, Text, func
+from sqlalchemy import CheckConstraint, Date, Float, Index, Integer, Numeric, SmallInteger, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import DateTime
@@ -60,6 +60,34 @@ class FoodEntry(Base):
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     items: Mapped[list[dict]] = mapped_column(JSONB, nullable=False)  # list of FoodItem
     totals: Mapped[dict] = mapped_column(JSONB, nullable=False)  # Nutrients, recomputed by the server
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class ExerciseEntry(Base):
+    __tablename__ = "exercise_entries"
+    __table_args__ = (
+        Index("ix_exercise_entries_user_date", "user_id", "entry_date"),
+        CheckConstraint("duration_min BETWEEN 1 AND 600", name="ck_exercise_entries_duration"),
+        CheckConstraint("calories_burned BETWEEN 0 AND 10000", name="ck_exercise_entries_calories"),
+        CheckConstraint("intensity IN ('light', 'moderate', 'vigorous')", name="ck_exercise_entries_intensity"),
+        CheckConstraint("char_length(raw_text) BETWEEN 1 AND 500", name="ck_exercise_entries_raw_text"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)  # JWT sub
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)  # local date of performed_at
+    performed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    activity: Mapped[str] = mapped_column(String(100), nullable=False)
+    duration_min: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    met: Mapped[float] = mapped_column(Float, nullable=False)
+    intensity: Mapped[str] = mapped_column(String(10), nullable=False)
+    calories_burned: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from app.ai import provider as provider_module
 from app.ai.gemini_vertex import GeminiVertexProvider
 from app.ai.provider import LlmError, TaskSpec, get_llm_provider
-from app.ai.tasks import NUTRITION_ESTIMATE, TASKS, NutritionEstimate
+from app.ai.tasks import EXERCISE_ESTIMATE, NUTRITION_ESTIMATE, TASKS, ExerciseEstimate, NutritionEstimate
 from app.config import settings
 from tests.fakes import FakeLlmProvider
 
@@ -36,8 +36,18 @@ def _provider(models: FakeModels) -> GeminiVertexProvider:
 
 
 def test_registry() -> None:
-    assert TASKS == {"nutrition-estimate": NUTRITION_ESTIMATE}
+    assert TASKS == {"nutrition-estimate": NUTRITION_ESTIMATE, "exercise-estimate": EXERCISE_ESTIMATE}
     assert NUTRITION_ESTIMATE.output_model is NutritionEstimate
+    assert EXERCISE_ESTIMATE.output_model is ExerciseEstimate
+
+
+def test_exercise_prompt_has_profile_and_fenced_text() -> None:
+    prompt = EXERCISE_ESTIMATE.prompt_template.format(
+        text="ran", duration_min="30", sex="male", age="30", weight_kg="81.65", height_cm="177.8"
+    )
+    assert "Person: male, 30 years, 81.65 kg, 177.8 cm." in prompt
+    assert "Duration: 30 minutes." in prompt
+    assert prompt.endswith("Activity description: <<<ran>>>")
 
 
 def test_prompt_wraps_user_text_as_data() -> None:
