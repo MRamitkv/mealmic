@@ -1,6 +1,8 @@
 import math
 import uuid
+from datetime import date
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.provider import LlmError, LlmProvider
@@ -15,6 +17,7 @@ from app.food.schemas import (
     UNITS,
     EntryCreate,
     EntryResponse,
+    EntryUpdate,
     EstimateResponse,
     FoodItem,
     Nutrients,
@@ -119,3 +122,59 @@ def create_entry(db: Session, user_id: uuid.UUID, body: EntryCreate) -> EntryRes
     db.commit()
     db.refresh(entry)
     return entry_to_response(entry)
+
+
+def entry_not_found():
+    return api_error(404, "ENTRY_NOT_FOUND", "Entry not found.")
+
+
+def get_owned_entry(db: Session, user_id: uuid.UUID, entry_id: uuid.UUID) -> FoodEntry:
+    # Filter by owner in the query and answer 404 (never 403), so other users' IDs are not discoverable.
+    entry = db.scalar(select(FoodEntry).where(FoodEntry.id == entry_id, FoodEntry.user_id == user_id))
+    if entry is None:
+        raise entry_not_found()
+    return entry
+
+
+def list_entries(db: Session, user_id: uuid.UUID, day: date) -> list[EntryResponse]:
+    rows = db.scalars(
+        select(FoodEntry)
+        .where(FoodEntry.user_id == user_id, FoodEntry.entry_date == day)
+        .order_by(FoodEntry.eaten_at, FoodEntry.created_at)
+    ).all()
+    return [entry_to_response(e) for e in rows]
+
+
+def update_entry(
+    db: Session, user_id: uuid.UUID, entry_id: uuid.UUID, body: EntryUpdate, provider: LlmProvider
+) -> EntryResponse:
+    entry = get_owned_entry(db, user_id, entry_id)
+    sent = body.model_fields_set
+
+    if "items" in sent and body.items is not None:
+        items = body.items
+        entry.items = [i.model_dump() for i in items]
+        entry.totals = totals(items).model_dump()
+        if "raw_text" in sent and body.raw_text is not None:
+            entry.raw_text = body.raw_text
+    elif "raw_text" in sent and body.raw_text is not None and body.raw_text != entry.raw_text:
+        est = estimate(body.raw_text, provider)  # may raise 422 OUT_OF_SCOPE / NOT_FOOD or 502
+        entry.raw_text = est.text
+        entry.items = [i.model_dump() for i in est.items]
+        entry.totals = est.totals.model_dump()
+
+    if "eaten_at" in sent and body.eaten_at is not None:
+        entry.eaten_at = body.eaten_at
+        entry.entry_date = body.eaten_at.date()  # meal_type is NOT recomputed unless sent
+    if "meal_type" in sent and body.meal_type is not None:
+        entry.meal_type = body.meal_type
+
+    entry.updated_at = func.now()
+    db.commit()
+    db.refresh(entry)
+    return entry_to_response(entry)
+
+
+def delete_entry(db: Session, user_id: uuid.UUID, entry_id: uuid.UUID) -> None:
+    db.delete(get_owned_entry(db, user_id, entry_id))
+    db.commit()

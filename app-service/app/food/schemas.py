@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
 
 MealType = Literal["breakfast", "lunch", "dinner", "snack"]
 Unit = Literal["cup", "tbsp", "tsp", "fl_oz", "oz", "ml", "g", "piece", "slice", "bowl", "serving"]
@@ -89,3 +89,19 @@ class EntryResponse(BaseModel):
     totals: Nutrients
     created_at: datetime
     updated_at: datetime
+
+
+class EntryUpdate(BaseModel):
+    """All fields optional. Sending a field as null is an error, not a way to clear it."""
+
+    raw_text: RawText | None = None
+    items: Items | None = None
+    eaten_at: AwareDatetime | None = None
+    meal_type: MealType | None = None
+
+    @model_validator(mode="after")
+    def _no_explicit_nulls(self) -> "EntryUpdate":
+        nulls = [f for f in self.model_fields_set if getattr(self, f) is None]
+        if nulls:
+            raise ValueError(f"Fields cannot be null: {', '.join(sorted(nulls))}")
+        return self

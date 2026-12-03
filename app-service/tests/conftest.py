@@ -18,10 +18,11 @@ from sqlalchemy.orm import Session  # noqa: E402
 
 from app import models  # noqa: E402, F401
 from app.db import Base, SessionLocal, engine  # noqa: E402
+from app.ai.provider import LlmError, get_llm_provider  # noqa: E402
 from app.clients import auth_client  # noqa: E402
 from app.main import app  # noqa: E402
 from app.security import current_user  # noqa: E402
-from tests.fakes import TEST_PUBLIC_KEY  # noqa: E402
+from tests.fakes import TEST_PUBLIC_KEY, FakeLlmProvider  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -48,6 +49,14 @@ def _trust_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
 def _no_auth_service(monkeypatch: pytest.MonkeyPatch) -> None:
     # Tests never call the real auth-service; individual tests override get_user when they need it.
     monkeypatch.setattr(auth_client, "get_user", lambda user_id: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_llm() -> Iterator[None]:
+    # Any endpoint that reaches the model without a test-installed fake fails loudly instead of calling Vertex.
+    app.dependency_overrides[get_llm_provider] = lambda: FakeLlmProvider(LlmError("unexpected LLM call in test"))
+    yield
+    app.dependency_overrides.pop(get_llm_provider, None)
 
 
 @pytest.fixture

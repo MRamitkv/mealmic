@@ -4,6 +4,15 @@ from fastapi.testclient import TestClient
 from tests.fakes import bearer, make_token
 
 
+@pytest.fixture(autouse=True)
+def _real_llm() -> None:
+    # Live tests must reach Vertex, so undo conftest's fail-loudly fake provider.
+    from app.ai.provider import get_llm_provider
+    from app.main import app
+
+    app.dependency_overrides.pop(get_llm_provider, None)
+
+
 @pytest.mark.live
 def test_vertex_check_live(client: TestClient) -> None:
     r = client.get("/api/vertex-check", headers=bearer(make_token()))
