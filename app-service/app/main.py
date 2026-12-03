@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.food.router import router as food_router
 from app.hello.router import router as hello_router
 from app.me.router import router as me_router
 from app.profile.router import router as profile_router
@@ -25,3 +26,4 @@ def health() -> dict[str, str]:
 app.include_router(hello_router)
 app.include_router(me_router)
 app.include_router(profile_router)
+app.include_router(food_router)
