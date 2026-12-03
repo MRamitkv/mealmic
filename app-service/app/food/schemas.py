@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, field_validator, model_validator
 
+from app.profile.schemas import TargetsOut
+
 MealType = Literal["breakfast", "lunch", "dinner", "snack"]
 Unit = Literal["cup", "tbsp", "tsp", "fl_oz", "oz", "ml", "g", "piece", "slice", "bowl", "serving"]
 UNITS: frozenset[str] = frozenset(Unit.__args__)  # type: ignore[attr-defined]
@@ -105,3 +107,11 @@ class EntryUpdate(BaseModel):
         if nulls:
             raise ValueError(f"Fields cannot be null: {', '.join(sorted(nulls))}")
         return self
+
+
+class SummaryResponse(BaseModel):
+    date: date
+    targets: TargetsOut | None  # null when the user has no profile
+    totals: Nutrients
+    by_meal: dict[MealType, int]  # calories per meal; all four keys are always present
+    entry_count: int

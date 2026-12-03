@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 from app.ai.provider import LlmProvider, get_llm_provider
 from app.db import get_db
 from app.food import service
-from app.food.schemas import EntryCreate, EntryResponse, EntryUpdate, EstimateRequest, EstimateResponse
+from app.food.schemas import (
+    EntryCreate,
+    EntryResponse,
+    EntryUpdate,
+    EstimateRequest,
+    EstimateResponse,
+    SummaryResponse,
+)
 from app.security.current_user import CurrentUser, get_current_user
 
 router = APIRouter(prefix="/api/food", tags=["food"])
@@ -60,3 +67,10 @@ def delete_entry(
 ) -> Response:
     service.delete_entry(db, user.id, entry_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/summary", response_model=SummaryResponse)
+def daily_summary(
+    day: date = Query(alias="date"), user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)
+) -> SummaryResponse:
+    return service.daily_summary(db, user.id, day)

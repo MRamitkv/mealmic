@@ -34,18 +34,18 @@ MealMic/
     app/hello/router.py        # /api/hello (public), /api/vertex-check (JWT required)
     app/me/router.py           # /api/me
     app/profile/units.py, targets.py   # lb/kg, ft-in/cm; Mifflin-St Jeor + macro targets (pure functions)
-    app/profile/schemas.py, router.py  # GET/PUT /api/profile
+    app/profile/schemas.py, router.py, service.py  # GET/PUT /api/profile; targets_for(profile) shared with the summary
     app/clients/auth_client.py # service ID token (cached) + GET auth-service /internal/users/{id}
     app/ai/provider.py, gemini_vertex.py, tasks.py   # LlmProvider strategy, Gemini on Vertex, nutrition-estimate task
-    app/food/schemas.py, guard.py, service.py, router.py, meal_type.py   # /api/food/estimate, /api/food/entries CRUD
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_ai.py, test_guard.py, test_food_estimate.py, test_meal_type.py, test_food_entries.py, test_food_entries_crud.py, test_vertex_live.py (@pytest.mark.live)
+    app/food/schemas.py, guard.py, service.py, router.py, meal_type.py   # /api/food/estimate, /api/food/entries CRUD, /api/food/summary
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_auth_client.py, test_ai.py, test_guard.py, test_food_estimate.py, test_meal_type.py, test_food_entries.py, test_food_entries_crud.py, test_food_summary.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 183 unit tests, plus 5 live tests (vertex-check, nutrition estimate, not-food, estimate endpoint x2)
+0.1 Test harness	DONE	auth: 25 tests pass. app: 194 unit tests, plus 5 live tests (vertex-check, nutrition estimate, not-food, estimate endpoint x2)
 0.2 Service-to-service on Cloud Run	DONE	/api/hello returns "pong from auth-service" on Cloud Run
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -64,7 +64,7 @@ Slice	Status	Notes
 2.2 POST /api/food/estimate	DONE	live: '2 eggs and a slice of toast' gives 2 eggs (144) + 1 slice toast (75) = 219 kcal
 2.3 save entry	DONE	food_entries is migrated on local app_db only. Cloud SQL needs setup-cloudsql.ps1 -SkipGrants before the next deploy
 2.4 list/get/update/delete	DONE
-2.5 daily summary	NEXT
+2.5 daily summary	DONE	Phase 2 code complete. Deploy (Cloud SQL migration 55da9d7ce0d8 + app-service) and the curl flow are next
 Phase 3	TODO
 
 Running locally:
@@ -83,6 +83,7 @@ Differences from the rest of this guide:
 - EntryCreate: raw_text is trimmed. Each item's nutrients are capped at 10000; totals are not capped (two 6000 mg items give a 12000 mg total). Client-sent totals are ignored (extra fields are dropped). An EstimateResponse's items can always be saved unchanged.
 - EntryUpdate (2.4): sending a field as null is 422 (it never clears a field). If raw_text is sent with the same value and no items, there is no re-estimate. If the re-estimate fails (422/502), the entry is unchanged. A PUT with an empty body only bumps updated_at. The list is ordered by eaten_at, then created_at.
 - Tests: conftest installs a FakeLlmProvider that raises on any call, so no unit test can reach Vertex by accident. Live tests remove that override.
+- Summary (2.5): totals are the field-by-field sum of the entries' stored totals, rounded like items. by_meal is whole calories per meal type, with all 4 keys present. targets are the same values GET /api/profile returns.
 - AI_UNAVAILABLE message: "Couldn't estimate nutrition right now. Please try again." NOT_FOOD uses the same message as OUT_OF_SCOPE (section 4.1).
 - Section 0.2 assumed auth-service and app-service were already on Cloud Run. They were not; 1.6 and 1.12 are first deploys.
 - Cloud SQL users created with gcloud are members of cloudsqlsuperuser, which can open every database. deploy/cloudsql_setup.py revokes that membership; REVOKE CONNECT ... FROM PUBLIC alone is not enough.
@@ -1084,7 +1085,7 @@ otherwise	snack
 ○	PUT with new raw_text and no items calls the fake provider once and replaces items and totals.
 ○	PUT with only meal_type does not call the provider.
 ○	DELETE gives 204, and a GET afterwards gives 404.
-2.5 Daily summary
+2.5 Daily summary [DONE]
 ●	GET /api/food/summary?date=: sums totals over the day's entries in Python.
 ●	by_meal holds calories per meal type, with all 4 keys present.
 ●	targets comes from the profile (targets.py), or null if there is no profile.

@@ -1,4 +1,3 @@
-from dataclasses import asdict
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends
@@ -10,8 +9,8 @@ from app.clients import auth_client
 from app.db import get_db
 from app.errors import api_error
 from app.models import HealthProfile
-from app.profile.schemas import ProfileRequest, ProfileResponse, TargetsOut
-from app.profile.targets import compute_targets
+from app.profile.schemas import ProfileRequest, ProfileResponse
+from app.profile.service import targets_for
 from app.profile.units import cm_to_ftin, ftin_to_cm, kg_to_lb, lb_to_kg
 from app.security.current_user import CurrentUser, get_current_user
 
@@ -25,7 +24,6 @@ def _decimal(x: float, places: int) -> Decimal:
 def _to_response(p: HealthProfile, display_name: str | None) -> ProfileResponse:
     height_cm, weight_kg = float(p.height_cm), float(p.weight_kg)
     ft, inch = cm_to_ftin(height_cm)
-    targets = compute_targets(p.sex, p.age, weight_kg, height_cm, p.activity_level, p.goal)  # type: ignore[arg-type]
     return ProfileResponse(
         user_id=p.user_id,
         display_name=display_name,
@@ -36,7 +34,7 @@ def _to_response(p: HealthProfile, display_name: str | None) -> ProfileResponse:
         weight_lb=round(kg_to_lb(weight_kg), 1),
         activity_level=p.activity_level,  # type: ignore[arg-type]
         goal=p.goal,  # type: ignore[arg-type]
-        targets=TargetsOut(**asdict(targets)),
+        targets=targets_for(p),
         updated_at=p.updated_at,
     )
 

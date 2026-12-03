@@ -20,9 +20,12 @@ from app.food.schemas import (
     EntryUpdate,
     EstimateResponse,
     FoodItem,
+    MealType,
     Nutrients,
+    SummaryResponse,
 )
-from app.models import FoodEntry
+from app.models import FoodEntry, HealthProfile
+from app.profile.service import targets_for
 
 MAX_QUANTITY = 5000.0
 
@@ -178,3 +181,27 @@ def update_entry(
 def delete_entry(db: Session, user_id: uuid.UUID, entry_id: uuid.UUID) -> None:
     db.delete(get_owned_entry(db, user_id, entry_id))
     db.commit()
+
+
+MEAL_TYPES: tuple[MealType, ...] = ("breakfast", "lunch", "dinner", "snack")
+
+
+def daily_summary(db: Session, user_id: uuid.UUID, day: date) -> SummaryResponse:
+    entries = db.scalars(
+        select(FoodEntry).where(FoodEntry.user_id == user_id, FoodEntry.entry_date == day)
+    ).all()
+    entry_totals = [Nutrients.model_validate(e.totals) for e in entries]
+    day_totals = Nutrients(
+        **{f: _round(sum(getattr(t, f) for t in entry_totals), _decimals(f)) for f in NUTRIENT_FIELDS}
+    )
+    by_meal = {m: 0 for m in MEAL_TYPES}
+    for e, t in zip(entries, entry_totals):
+        by_meal[e.meal_type] += t.calories  # type: ignore[index]
+    profile = db.get(HealthProfile, user_id)
+    return SummaryResponse(
+        date=day,
+        targets=targets_for(profile) if profile else None,
+        totals=day_totals,
+        by_meal={m: int(_round(c, 0)) for m, c in by_meal.items()},
+        entry_count=len(entries),
+    )
