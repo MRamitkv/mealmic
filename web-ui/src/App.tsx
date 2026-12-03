@@ -1,42 +1,28 @@
-import { useEffect, useState } from "react";
-import { APP_URL } from "./config";
-
-type HelloState =
-  | { status: "loading" }
-  | { status: "ok"; data: unknown }
-  | { status: "error"; message: string };
+import { Navigate, Route, Routes } from "react-router-dom";
+import Layout from "./components/Layout";
+import RequireAuth from "./components/RequireAuth";
+import LoginPage from "./pages/LoginPage";
+import NotFoundPage from "./pages/NotFoundPage";
+import PlaceholderPage from "./pages/PlaceholderPage";
+import RegisterPage from "./pages/RegisterPage";
+import TodayPage from "./pages/TodayPage";
 
 export default function App() {
-  const [hello, setHello] = useState<HelloState>({ status: "loading" });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${APP_URL}/api/hello`, { signal: controller.signal })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        setHello({ status: "ok", data: await r.json() });
-      })
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return;
-        setHello({ status: "error", message: e instanceof Error ? e.message : String(e) });
-      });
-    return () => controller.abort();
-  }, []);
-
   return (
-    <main>
-      <h1>MealMic</h1>
-      <p className="muted">
-        app-service: <code>{APP_URL}</code>
-      </p>
-      {hello.status === "loading" && <p className="muted">Calling /api/hello...</p>}
-      {hello.status === "error" && (
-        <p className="error">
-          Could not reach /api/hello: {hello.message}. Check that app-service is running and that CORS_ORIGINS
-          includes this page's origin.
-        </p>
-      )}
-      {hello.status === "ok" && <pre>{JSON.stringify(hello.data, null, 2)}</pre>}
-    </main>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<Layout />}>
+          <Route path="/" element={<Navigate to="/today" replace />} />
+          <Route path="/today" element={<TodayPage />} />
+          <Route path="/profile" element={<PlaceholderPage title="Profile" slice="3.2" />} />
+          <Route path="/log" element={<PlaceholderPage title="Log a meal" slice="3.3" />} />
+          <Route path="/confirm" element={<PlaceholderPage title="Confirm" slice="3.3" />} />
+          <Route path="/entries/:id" element={<PlaceholderPage title="Entry" slice="3.4" />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   );
 }
