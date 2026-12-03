@@ -35,11 +35,11 @@ function parts(day: string): [number, number, number] {
 
 const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
-/** Sunday-to-Saturday week containing `day` (US convention). */
+/** Monday-to-Sunday week containing `day`. */
 export function weekRange(day: string): { start: string; end: string } {
   const [y, m, d] = parts(day);
-  const weekday = new Date(y, m - 1, d).getDay(); // 0 = Sunday
-  const start = addDays(day, -weekday);
+  const sinceMonday = (new Date(y, m - 1, d).getDay() + 6) % 7; // getDay(): 0 = Sunday
+  const start = addDays(day, -sinceMonday);
   return { start, end: addDays(start, 6) };
 }
 

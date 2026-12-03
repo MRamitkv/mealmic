@@ -27,6 +27,9 @@ def _to_response(p: HealthProfile, display_name: str | None) -> ProfileResponse:
     return ProfileResponse(
         user_id=p.user_id,
         display_name=display_name,
+        first_name=p.first_name,
+        middle_name=p.middle_name,
+        last_name=p.last_name,
         age=p.age,
         sex=p.sex,  # type: ignore[arg-type]
         height_ft=ft,
@@ -58,6 +61,9 @@ def put_profile(
         "weight_kg": _decimal(lb_to_kg(body.weight_lb), 2),
         "activity_level": body.activity_level,
         "goal": body.goal,
+        "first_name": body.first_name,
+        "middle_name": body.middle_name,
+        "last_name": body.last_name,
     }
     # Single-statement upsert, so two concurrent first PUTs can't both try to INSERT.
     stmt = (

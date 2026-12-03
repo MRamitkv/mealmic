@@ -55,15 +55,6 @@ export default function TodayPage() {
             </button>
           ))}
         </div>
-        {view !== "day" && (
-          <div className="segmented" role="radiogroup" aria-label="Measure">
-            {METRICS.map((m) => (
-              <button key={m.value} type="button" role="radio" aria-checked={metric === m.value} onClick={() => go({ metric: m.value })}>
-                {m.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <div className="day-nav">
@@ -88,7 +79,14 @@ export default function TodayPage() {
       {view === "day" ? (
         <DayView day={day} isToday={day === today} savedId={saved?.savedId} />
       ) : (
-        <RangeView view={view} day={day} metric={metric} today={today} onPick={(d) => go({ day: d, view: "day" })} />
+        <RangeView
+          view={view}
+          day={day}
+          metric={metric}
+          today={today}
+          onPick={(d) => go({ day: d, view: "day" })}
+          onMetric={(m) => go({ metric: m })}
+        />
       )}
     </>
   );

@@ -3,6 +3,9 @@ import { EMPTY_FORM, formFromProfile, parseProfileForm, type ProfileForm } from 
 import type { ProfileResponse } from "./types";
 
 const GOOD: ProfileForm = {
+  first_name: "Amit",
+  middle_name: "",
+  last_name: "Vishwakarma",
   age: "30",
   sex: "male",
   height_ft: "5",
@@ -16,8 +19,16 @@ describe("parseProfileForm", () => {
   it("builds the request body with numbers", () => {
     expect(parseProfileForm(GOOD)).toEqual({
       ok: true,
-      value: { age: 30, sex: "male", height_ft: 5, height_in: 10, weight_lb: 180, activity_level: "moderate", goal: "maintain" },
+      value: {
+        first_name: "Amit", middle_name: null, last_name: "Vishwakarma",
+        age: 30, sex: "male", height_ft: 5, height_in: 10, weight_lb: 180, activity_level: "moderate", goal: "maintain",
+      },
     });
+  });
+
+  it("cleans names and keeps an optional middle name", () => {
+    const r = parseProfileForm({ ...GOOD, first_name: "  Amit ", middle_name: " Kumar ", last_name: "Vishwa   karma" });
+    expect(r.ok && [r.value.first_name, r.value.middle_name, r.value.last_name]).toEqual(["Amit", "Kumar", "Vishwa karma"]);
   });
 
   it("treats blank inches as 0 and accepts decimals", () => {
@@ -42,6 +53,9 @@ describe("parseProfileForm", () => {
     [{ weight_lb: "abc" }, "Weight"],
     [{ activity_level: "" }, "activity"],
     [{ goal: "" }, "goal"],
+    [{ first_name: "  " }, "first name"],
+    [{ last_name: "" }, "last name"],
+    [{ middle_name: "x".repeat(51) }, "at most 50"],
   ])("rejects %o", (patch, fragment) => {
     const r = parseProfileForm({ ...GOOD, ...patch });
     expect(r.ok).toBe(false);
@@ -58,6 +72,9 @@ describe("formFromProfile", () => {
     const p: ProfileResponse = {
       user_id: "u",
       display_name: "Amit",
+      first_name: "Amit",
+      middle_name: "Kumar",
+      last_name: "Vishwakarma",
       age: 30,
       sex: "male",
       height_ft: 5,
@@ -71,7 +88,15 @@ describe("formFromProfile", () => {
     const r = parseProfileForm(formFromProfile(p));
     expect(r).toEqual({
       ok: true,
-      value: { age: 30, sex: "male", height_ft: 5, height_in: 10, weight_lb: 180, activity_level: "moderate", goal: "maintain" },
+      value: {
+        first_name: "Amit", middle_name: "Kumar", last_name: "Vishwakarma",
+        age: 30, sex: "male", height_ft: 5, height_in: 10, weight_lb: 180, activity_level: "moderate", goal: "maintain",
+      },
     });
+  });
+
+  it("fills blanks for a profile saved before names existed", () => {
+    const old = { ...formFromProfile({} as ProfileResponse) };
+    expect([old.first_name, old.middle_name, old.last_name]).toEqual(["", "", ""]);
   });
 });

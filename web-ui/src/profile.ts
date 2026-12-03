@@ -16,6 +16,9 @@ export const GOAL_OPTIONS: { value: Goal; label: string }[] = [
 
 /** Form state is kept as strings so partially typed numbers are not lost. */
 export type ProfileForm = {
+  first_name: string;
+  middle_name: string;
+  last_name: string;
   age: string;
   sex: Sex | "";
   height_ft: string;
@@ -26,6 +29,9 @@ export type ProfileForm = {
 };
 
 export const EMPTY_FORM: ProfileForm = {
+  first_name: "",
+  middle_name: "",
+  last_name: "",
   age: "",
   sex: "",
   height_ft: "",
@@ -37,6 +43,9 @@ export const EMPTY_FORM: ProfileForm = {
 
 export function formFromProfile(p: ProfileResponse): ProfileForm {
   return {
+    first_name: p.first_name ?? "",
+    middle_name: p.middle_name ?? "",
+    last_name: p.last_name ?? "",
     age: String(p.age),
     sex: p.sex,
     height_ft: String(p.height_ft),
@@ -55,7 +64,16 @@ function num(raw: string): number | null {
 }
 
 /** Same limits as app-service (section 7). Returns the request body, or a message for the first problem. */
+const MAX_NAME = 50;
+const cleanName = (s: string) => s.split(/\s+/).filter(Boolean).join(" ");
+
 export function parseProfileForm(f: ProfileForm): { ok: true; value: ProfileRequest } | { ok: false; error: string } {
+  const first = cleanName(f.first_name);
+  const middle = cleanName(f.middle_name);
+  const last = cleanName(f.last_name);
+  if (!first) return { ok: false, error: "Enter your first name." };
+  if (!last) return { ok: false, error: "Enter your last name." };
+  if ([first, middle, last].some((n) => n.length > MAX_NAME)) return { ok: false, error: `Names must be at most ${MAX_NAME} characters.` };
   const age = num(f.age);
   if (age === null || !Number.isInteger(age) || age < 13 || age > 100) return { ok: false, error: "Age must be a whole number from 13 to 100." };
   if (!f.sex) return { ok: false, error: "Choose a sex." };
@@ -69,6 +87,17 @@ export function parseProfileForm(f: ProfileForm): { ok: true; value: ProfileRequ
   if (!f.goal) return { ok: false, error: "Choose a goal." };
   return {
     ok: true,
-    value: { age, sex: f.sex, height_ft: ft, height_in: inch, weight_lb: lb, activity_level: f.activity_level, goal: f.goal },
+    value: {
+      first_name: first,
+      middle_name: middle || null,
+      last_name: last,
+      age,
+      sex: f.sex,
+      height_ft: ft,
+      height_in: inch,
+      weight_lb: lb,
+      activity_level: f.activity_level,
+      goal: f.goal,
+    },
   };
 }

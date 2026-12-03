@@ -101,12 +101,12 @@ describe("day view: delete from the list", () => {
 });
 
 describe("week view", () => {
-  it("loads the Sunday-Saturday week in one request and draws proportional bars with a target line", async () => {
+  it("loads the Monday-Sunday week in one request and draws proportional bars with a target line", async () => {
     renderAt("?date=2026-12-02&view=week");
     await screen.findByTestId("bar-2026-12-02");
     expect(summariesCalls()).toHaveLength(1);
-    expect(q(summariesCalls()[0], "start")).toBe("2026-11-29");
-    expect(q(summariesCalls()[0], "end")).toBe("2026-12-05");
+    expect(q(summariesCalls()[0], "start")).toBe("2026-11-30");
+    expect(q(summariesCalls()[0], "end")).toBe("2026-12-06");
     const h = (d: string) => parseFloat((screen.getByTestId(`bar-${d}`) as HTMLElement).style.height);
     expect(h("2026-12-02") / h("2026-12-01")).toBeCloseTo(4); // bars are linear in value
     expect(screen.queryByTestId("bar-2026-12-04")).toBeNull(); // nothing logged: no bar
@@ -147,6 +147,37 @@ describe("week view", () => {
   });
 });
 
+describe("measure selector and CSV", () => {
+  it("is not in the top row but inside the chart card, under the table", async () => {
+    renderAt("?date=2026-12-02&view=week");
+    await screen.findByTestId("bar-2026-12-02");
+    const measure = screen.getByRole("radiogroup", { name: "Measure" });
+    expect(measure.closest(".toolbar")).toBeNull();
+    const card = measure.closest(".card")!;
+    const tableWrap = card.querySelector(".range-table-wrap")!;
+    expect(tableWrap.compareDocumentPosition(measure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("exports the range as a CSV download", async () => {
+    const user = userEvent.setup();
+    const created: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), URL, {
+      createObjectURL: (b: Blob) => { created.push(b); return "blob:x"; },
+      revokeObjectURL: () => {},
+    }));
+    const clicks: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
+    renderAt("?date=2026-12-02&view=week");
+    await user.click(await screen.findByRole("button", { name: "Export CSV" }));
+    expect(clicks).toEqual(["mealmic-2026-11-30-to-2026-12-06.csv"]);
+    const text = await created[0].text();
+    const lines = text.replace(/^\uFEFF/, "").trim().split("\r\n");
+    expect(lines[0]).toBe("Date,Day,Calories,Protein (g),Carbs (g),Fat (g),Fiber (g),Sugar (g),Sodium (mg),Entries");
+    expect(lines).toHaveLength(8);
+    expect(lines[3]).toBe("2026-12-02,Wednesday,4000,200,0,0,0,0,0,1");
+  });
+});
+
 describe("month view", () => {
   it("loads the whole month and sizes circles by area", async () => {
     renderAt("?date=2026-12-15&view=month");
@@ -158,7 +189,8 @@ describe("month view", () => {
     expect((d("2026-12-01") / d("2026-12-02")) ** 2).toBeCloseTo(0.25); // a quarter of the calories, a quarter of the area
     expect(screen.queryByTestId("dot-2026-12-10")).toBeNull();
     expect(screen.getAllByRole("gridcell")).toHaveLength(31);
-    expect(document.querySelectorAll(".cal-blank")).toHaveLength(2); // Dec 1 2026 is a Tuesday
+    expect(document.querySelectorAll(".cal-blank")).toHaveLength(1); // Dec 1 2026 is a Tuesday; weeks start Monday
+    expect(screen.getAllByRole("columnheader")[0].textContent).toMatch(/^Mon/);
     expect(screen.getByText(/Bigger circle = more calories/).textContent).toContain("Highest: 4,000 kcal on 2");
   });
 

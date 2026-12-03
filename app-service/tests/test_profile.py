@@ -113,3 +113,29 @@ def test_weight_round_trips_exactly(client: TestClient, lb: float) -> None:
     h = _auth()
     client.put("/api/profile", json={**BODY, "weight_lb": lb}, headers=h)
     assert client.get("/api/profile", headers=h).json()["weight_lb"] == lb
+
+
+def test_names_round_trip_and_are_cleaned(client: TestClient) -> None:
+    h = _auth()
+    body = {**BODY, "first_name": "  Amit ", "middle_name": "Kumar", "last_name": "Vishwa  karma"}
+    put = client.put("/api/profile", json=body, headers=h).json()
+    assert (put["first_name"], put["middle_name"], put["last_name"]) == ("Amit", "Kumar", "Vishwa karma")
+    got = client.get("/api/profile", headers=h).json()
+    assert (got["first_name"], got["middle_name"], got["last_name"]) == ("Amit", "Kumar", "Vishwa karma")
+
+
+def test_names_optional_and_blank_is_null(client: TestClient) -> None:
+    h = _auth()
+    r = client.put("/api/profile", json={**BODY, "middle_name": "   "}, headers=h).json()
+    assert (r["first_name"], r["middle_name"], r["last_name"]) == (None, None, None)
+
+
+def test_put_replaces_names(client: TestClient) -> None:
+    h = _auth()
+    client.put("/api/profile", json={**BODY, "first_name": "A", "middle_name": "B", "last_name": "C"}, headers=h)
+    r = client.put("/api/profile", json={**BODY, "first_name": "A", "last_name": "C"}, headers=h).json()
+    assert r["middle_name"] is None
+
+
+def test_name_too_long_is_422(client: TestClient) -> None:
+    assert client.put("/api/profile", json={**BODY, "last_name": "x" * 51}, headers=_auth()).status_code == 422

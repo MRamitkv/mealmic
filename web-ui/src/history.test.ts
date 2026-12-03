@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { addMonths, circleDiameter, monthRange, niceTicks, shift, weekRange } from "./history";
 
-describe("weekRange (Sunday start)", () => {
+describe("weekRange (Monday start)", () => {
   it.each([
-    ["2026-12-02", "2026-11-29", "2026-12-05"], // Wednesday
-    ["2026-11-29", "2026-11-29", "2026-12-05"], // Sunday
-    ["2026-12-05", "2026-11-29", "2026-12-05"], // Saturday
-    ["2027-01-01", "2026-12-27", "2027-01-02"], // across a year
+    ["2026-12-02", "2026-11-30", "2026-12-06"], // Wednesday
+    ["2026-11-30", "2026-11-30", "2026-12-06"], // Monday
+    ["2026-12-06", "2026-11-30", "2026-12-06"], // Sunday is the LAST day of the week
+    ["2027-01-01", "2026-12-28", "2027-01-03"], // across a year
   ])("%s -> %s..%s", (day, start, end) => {
     expect(weekRange(day)).toEqual({ start, end });
   });

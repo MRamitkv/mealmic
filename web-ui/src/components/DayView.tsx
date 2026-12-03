@@ -126,7 +126,9 @@ export default function DayView({ day, isToday, savedId }: { day: string; isToda
             })
           )}
           <p>
-            <Link to="/log">+ Log a meal</Link>
+            <Link to="/log" className="button">
+              + Log a meal
+            </Link>
           </p>
         </>
       )}

@@ -73,6 +73,22 @@ export default function ProfilePage() {
       <form onSubmit={onSubmit} className="card" noValidate>
         <div className="row">
           <label>
+            First name
+            <input autoComplete="given-name" maxLength={50} value={form.first_name} onChange={(e) => update("first_name", e.target.value)} />
+          </label>
+          <label>
+            <span>
+              Middle name <span className="optional">(optional)</span>
+            </span>
+            <input autoComplete="additional-name" maxLength={50} value={form.middle_name} onChange={(e) => update("middle_name", e.target.value)} />
+          </label>
+          <label>
+            Last name
+            <input autoComplete="family-name" maxLength={50} value={form.last_name} onChange={(e) => update("last_name", e.target.value)} />
+          </label>
+        </div>
+        <div className="row">
+          <label>
             Age
             <input inputMode="numeric" value={form.age} onChange={(e) => update("age", e.target.value)} />
           </label>

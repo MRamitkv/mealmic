@@ -12,6 +12,9 @@ export type ActivityLevel = "sedentary" | "light" | "moderate" | "active" | "ver
 export type Goal = "lose" | "maintain" | "gain";
 
 export type ProfileRequest = {
+  first_name: string | null;
+  middle_name: string | null;
+  last_name: string | null;
   age: number;
   sex: Sex;
   height_ft: number;

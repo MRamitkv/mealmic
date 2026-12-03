@@ -1,12 +1,28 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from app.profile.targets import ActivityLevel, Goal, Sex
 
 
+def _name(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = " ".join(v.split())
+    if len(v) > 50:
+        raise ValueError("Names must be at most 50 characters.")
+    return v or None  # blank means not given
+
+
+Name = Annotated[str | None, AfterValidator(_name)]
+
+
 class ProfileRequest(BaseModel):
+    first_name: Name = None
+    middle_name: Name = None
+    last_name: Name = None
     age: int = Field(ge=13, le=100)
     sex: Sex
     height_ft: int = Field(ge=3, le=8)
@@ -29,6 +45,9 @@ class TargetsOut(BaseModel):
 class ProfileResponse(BaseModel):
     user_id: uuid.UUID
     display_name: str | None
+    first_name: str | None
+    middle_name: str | None
+    last_name: str | None
     age: int
     sex: Sex
     height_ft: int

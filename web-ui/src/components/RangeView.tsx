@@ -1,15 +1,22 @@
 import { useEffect, useState } from "react";
 import { appApi, errorMessage } from "../api";
-import { formatValue, metricInfo, metricTarget, metricValue, monthRange, weekRange, type Metric } from "../history";
+import { METRICS, formatValue, metricInfo, metricTarget, metricValue, monthRange, weekRange, type Metric } from "../history";
 import type { RangeSummaryResponse } from "../types";
 import Disclaimer from "./Disclaimer";
 import MonthCalendar from "./MonthCalendar";
 import RangeTable from "./RangeTable";
 import WeekChart from "./WeekChart";
 
-type Props = { view: "week" | "month"; day: string; metric: Metric; today: string; onPick: (day: string) => void };
+type Props = {
+  view: "week" | "month";
+  day: string;
+  metric: Metric;
+  today: string;
+  onPick: (day: string) => void;
+  onMetric: (metric: Metric) => void;
+};
 
-export default function RangeView({ view, day, metric, today, onPick }: Props) {
+export default function RangeView({ view, day, metric, today, onPick, onMetric }: Props) {
   const { start, end } = view === "week" ? weekRange(day) : monthRange(day);
   const [data, setData] = useState<RangeSummaryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +64,14 @@ export default function RangeView({ view, day, metric, today, onPick }: Props) {
       ) : (
         <MonthCalendar days={data.days} metric={metric} today={today} onPick={onPick} />
       )}
-      <RangeTable days={data.days} />
+      <RangeTable days={data.days} start={data.start} end={data.end} />
+      <div className="segmented metric-pick" role="radiogroup" aria-label="Measure">
+        {METRICS.map((m) => (
+          <button key={m.value} type="button" role="radio" aria-checked={metric === m.value} onClick={() => onMetric(m.value)}>
+            {m.label}
+          </button>
+        ))}
+      </div>
       <Disclaimer />
     </section>
   );

@@ -11,10 +11,10 @@ export default function MonthCalendar({ days, metric, today, onPick }: Props) {
   const max = Math.max(0, ...values);
   const first = days[0]?.date;
   const [y, m] = (first ?? "2000-01-01").split("-").map(Number);
-  const lead = new Date(y, m - 1, 1).getDay(); // blank cells before the 1st (Sunday start)
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7; // blank cells before the 1st (weeks start Monday)
   const weekdays = Array.from({ length: 7 }, (_, i) =>
-    new Date(2026, 10, 29 + i).toLocaleDateString(undefined, { weekday: "short" }),
-  ); // Nov 29 2026 is a Sunday
+    new Date(2026, 10, 30 + i).toLocaleDateString(undefined, { weekday: "short" }),
+  ); // Nov 30 2026 is a Monday
   const maxDay = max > 0 ? days[values.indexOf(max)] : null;
 
   return (

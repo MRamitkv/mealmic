@@ -10,6 +10,9 @@ import ProfilePage from "./ProfilePage";
 const PROFILE: ProfileResponse = {
   user_id: "u1",
   display_name: "Amit",
+  first_name: "Amit",
+  middle_name: null,
+  last_name: "Vishwakarma",
   age: 30,
   sex: "male",
   height_ft: 5,
@@ -60,6 +63,8 @@ describe("ProfilePage", () => {
     expect(await screen.findByText("Your daily targets")).toBeTruthy();
     expect((screen.getByLabelText("Weight (lb)") as HTMLInputElement).value).toBe("180");
     expect((screen.getByLabelText("Goal") as HTMLSelectElement).value).toBe("maintain");
+    expect((screen.getByLabelText("Last name") as HTMLInputElement).value).toBe("Vishwakarma");
+    expect((screen.getByLabelText(/Middle name/) as HTMLInputElement).value).toBe("");
     expect(screen.getByText("2,763")).toBeTruthy();
   });
 
@@ -70,6 +75,8 @@ describe("ProfilePage", () => {
       .mockResolvedValueOnce(json(200, PROFILE));
     renderPage();
     await screen.findByRole("button", { name: "Save profile" });
+    await user.type(screen.getByLabelText("First name"), "Amit");
+    await user.type(screen.getByLabelText("Last name"), "Vishwakarma");
     await user.type(screen.getByLabelText("Age"), "30");
     await user.selectOptions(screen.getByLabelText("Sex"), "male");
     await user.type(screen.getByLabelText("Height (ft)"), "5");
@@ -85,6 +92,7 @@ describe("ProfilePage", () => {
     expect(url).toMatch(/\/api\/profile$/);
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body as string)).toEqual({
+      first_name: "Amit", middle_name: null, last_name: "Vishwakarma",
       age: 30, sex: "male", height_ft: 5, height_in: 10, weight_lb: 180, activity_level: "moderate", goal: "maintain",
     });
   });
