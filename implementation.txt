@@ -34,14 +34,15 @@ MealMic/
     app/hello/router.py        # /api/hello (public), /api/vertex-check (JWT required)
     app/me/router.py           # /api/me
     app/profile/units.py, targets.py   # lb/kg, ft-in/cm; Mifflin-St Jeor + macro targets (pure functions)
-    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_vertex_live.py (@pytest.mark.live)
+    app/profile/schemas.py, router.py  # GET/PUT /api/profile
+    tests/conftest.py, fakes.py, test_health.py, test_current_user.py, test_models.py, test_units.py, test_targets.py, test_profile.py, test_vertex_live.py (@pytest.mark.live)
     smoke_vertex.py, smoke_vertex1.py
     Dockerfile, .dockerignore, .gcloudignore, pyproject.toml, uv.lock, .env (not committed)
 
 Slice status:
 
 Slice	Status	Notes
-0.1 Test harness	DONE	auth: 25 tests pass. app: 43 unit tests, plus 1 live vertex-check test
+0.1 Test harness	DONE	auth: 25 tests pass. app: 63 unit tests, plus 1 live vertex-check test
 0.2 Service-to-service on Cloud Run	TODO	needs auth-service deployed (1.6)
 0.3 web-ui hello	TODO	includes CORSMiddleware on auth-service, which is already in place
 1.1 auth DB and users table	DONE	migration applied to local auth_db
@@ -53,8 +54,8 @@ Slice	Status	Notes
 1.7 app-service JWT validation	DONE	/api/me added, /api/vertex-check requires a JWT. Verified end to end against local auth-service.
 1.8 app-service DB and health_profiles	DONE	migration applied to local app_db; tests use app_db_test
 1.9 target calculation	DONE
-1.10 profile endpoints	NEXT
-1.11 internal user lookup	PARTIAL	auth-service endpoint and tests done; app-service auth_client.py TODO
+1.10 profile endpoints	DONE	verified end to end: login on auth-service, then GET 404, PUT, GET, 422 on app-service
+1.11 internal user lookup	NEXT	auth-service endpoint and tests done; app-service auth_client.py TODO
 1.12 deploy app-service	TODO
 Phase 2, Phase 3	TODO
 
@@ -72,7 +73,9 @@ Differences from the rest of this guide:
 - Targets round half-up (math.floor(x + 0.5)), not with Python's round(), which rounds halves to even (3070.5 -> 3070). Example: active male 1780 x 1.725 = 3070.5 -> 3071.
 - The guide's working for the female test case is wrong (it says 1504.3 - 500); the correct BMR is 1320.25, x 1.2 = 1584.3, - 500 = 1084.3. The expected result (1200, the floor) is unchanged.
 - The ProfileResponse example in section 7 (5 ft 10 in, 180 lb -> 2759 kcal) uses rounded 80 kg / 180 cm. With the real stored values (81.6 kg, 177.8 cm) the result is 2762 kcal, protein 173. Slice 1.10 tests must expect 2762.
-- Unit round trips through Numeric(5,1) storage: height is exact to 0.1 in; weight is off by at most 0.1 lb.
+- Unit round trips through Numeric(5,1) storage: height is exact to 0.1 in; weight is off by at most 0.1 lb (for example, a PUT of 180 lb is returned as 179.9 lb, because 81.6 kg is stored).
+- PUT /api/profile is a single INSERT ... ON CONFLICT (user_id) DO UPDATE, so concurrent first saves cannot collide. It sets updated_at = now() on update.
+- display_name in ProfileResponse is the JWT name claim, or null if the token has none. Slice 1.11 replaces it with the auth-service lookup.
 - app-service tests/conftest.py also reads TEST_DATABASE_URL (default .../app_db_test on port 5432).
 - Extra error codes on auth-service: 401 UNAUTHORIZED and 403 FORBIDDEN on /internal/**, and 404 USER_NOT_FOUND on /internal/users/{id}.
 - The login password must also be 1-72 bytes, otherwise 422, because bcrypt rejects more than 72 bytes.
@@ -847,7 +850,7 @@ female, 30, 60 kg, 165 cm, sedentary, lose	1200 (1504.3 - 500 = 1004.3, so the f
 male, 30, 80 kg, 180 cm, moderate, gain	3059
 
 Also check that protein_g for 2759 is 172, and test the unit round-trips: 5 ft 10 in to cm and back gives (5, 10.0).
-1.10 app-service: profile endpoints
+1.10 app-service: profile endpoints [DONE]
 ●	Files: app/profile/schemas.py, app/profile/router.py.
 ●	PUT upserts the row for current_user.id: convert from US units, store, and return a ProfileResponse with targets.
 ●	GET reads the row, converts to US units, and computes targets. With no row, it returns 404 PROFILE_NOT_FOUND.

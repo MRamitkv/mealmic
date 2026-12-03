@@ -1,0 +1,108 @@
+import uuid
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import HealthProfile
+from tests.fakes import bearer, make_token
+
+BODY = {
+    "age": 30, "sex": "male", "height_ft": 5, "height_in": 10, "weight_lb": 180,
+    "activity_level": "moderate", "goal": "maintain",
+}
+
+
+def _auth(user_id: uuid.UUID | None = None, name: str = "Amit") -> dict[str, str]:
+    return bearer(make_token(user_id or uuid.uuid4(), name=name))
+
+
+def test_requires_token(client: TestClient) -> None:
+    assert client.get("/api/profile").status_code == 401
+    assert client.put("/api/profile", json=BODY).status_code == 401
+
+
+def test_get_before_put_is_404(client: TestClient) -> None:
+    r = client.get("/api/profile", headers=_auth())
+    assert r.status_code == 404
+    assert r.json()["detail"]["code"] == "PROFILE_NOT_FOUND"
+
+
+def test_put_then_get_round_trip(client: TestClient) -> None:
+    user_id = uuid.uuid4()
+    h = _auth(user_id)
+    put = client.put("/api/profile", json=BODY, headers=h)
+    assert put.status_code == 200
+    got = client.get("/api/profile", headers=h)
+    assert got.status_code == 200
+    for r in (put.json(), got.json()):
+        assert r["user_id"] == str(user_id)
+        assert r["display_name"] == "Amit"
+        assert r["age"] == 30 and r["sex"] == "male"
+        assert r["activity_level"] == "moderate" and r["goal"] == "maintain"
+        assert r["weight_lb"] == pytest.approx(180, abs=0.1)
+        assert r["height_ft"] * 12 + r["height_in"] == pytest.approx(70, abs=0.1)
+        # Real stored values are 81.6 kg / 177.8 cm, see implementation status for why this is not 2759.
+        assert r["targets"] == {
+            "calories": 2762, "protein_g": 173, "carbs_g": 345, "fat_g": 77,
+            "fiber_g": 39, "sugar_g_max": 69, "saturated_fat_g_max": 31,
+        }
+        assert datetime.fromisoformat(r["updated_at"]).tzinfo is not None
+
+
+def test_stored_in_metric(client: TestClient, db: Session) -> None:
+    user_id = uuid.uuid4()
+    client.put("/api/profile", json=BODY, headers=_auth(user_id))
+    row = db.get(HealthProfile, user_id)
+    assert row is not None
+    assert float(row.height_cm) == 177.8
+    assert float(row.weight_kg) == 81.6
+
+
+def test_put_twice_updates_same_row(client: TestClient, db: Session) -> None:
+    user_id = uuid.uuid4()
+    h = _auth(user_id)
+    first = client.put("/api/profile", json=BODY, headers=h).json()
+    second = client.put("/api/profile", json={**BODY, "goal": "lose", "weight_lb": 200}, headers=h).json()
+    assert second["goal"] == "lose"
+    assert second["weight_lb"] == pytest.approx(200, abs=0.1)
+    assert first["targets"]["calories"] == 2762
+    assert second["targets"]["calories"] == 2404  # 90.7 kg: 1873.25 * 1.55 - 500 = 2403.5
+    assert datetime.fromisoformat(second["updated_at"]) >= datetime.fromisoformat(first["updated_at"])
+    assert db.scalar(select(func.count()).select_from(HealthProfile)) == 1
+
+
+def test_other_user_cannot_see_profile(client: TestClient) -> None:
+    client.put("/api/profile", json=BODY, headers=_auth(uuid.uuid4()))
+    r = client.get("/api/profile", headers=_auth(uuid.uuid4()))
+    assert r.status_code == 404
+
+
+def test_missing_name_claim_gives_null_display_name(client: TestClient) -> None:
+    h = bearer(make_token(uuid.uuid4(), drop=("name",)))
+    assert client.put("/api/profile", json=BODY, headers=h).json()["display_name"] is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"height_ft": 9}, {"height_ft": 2}, {"height_in": 12}, {"height_in": -1},
+        {"weight_lb": 49}, {"weight_lb": 701}, {"age": 12}, {"age": 101},
+        {"sex": "other"}, {"activity_level": "extreme"}, {"goal": "bulk"},
+    ],
+)
+def test_validation(client: TestClient, bad: dict) -> None:
+    assert client.put("/api/profile", json={**BODY, **bad}, headers=_auth()).status_code == 422
+
+
+def test_missing_field_is_422(client: TestClient) -> None:
+    body = {k: v for k, v in BODY.items() if k != "goal"}
+    assert client.put("/api/profile", json=body, headers=_auth()).status_code == 422
+
+
+def test_female_floor_via_api(client: TestClient) -> None:
+    body = {**BODY, "sex": "female", "height_ft": 5, "height_in": 5, "weight_lb": 132,
+            "activity_level": "sedentary", "goal": "lose"}
+    assert client.put("/api/profile", json=body, headers=_auth()).json()["targets"]["calories"] == 1200

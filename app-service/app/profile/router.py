@@ -1,0 +1,72 @@
+from dataclasses import asdict
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.db import get_db
+from app.errors import api_error
+from app.models import HealthProfile
+from app.profile.schemas import ProfileRequest, ProfileResponse, TargetsOut
+from app.profile.targets import compute_targets
+from app.profile.units import cm_to_ftin, ftin_to_cm, kg_to_lb, lb_to_kg
+from app.security.current_user import CurrentUser, get_current_user
+
+router = APIRouter(prefix="/api/profile", tags=["profile"])
+
+
+def _one_decimal(x: float) -> Decimal:
+    return Decimal(str(round(x, 1)))
+
+
+def _to_response(p: HealthProfile, display_name: str | None) -> ProfileResponse:
+    height_cm, weight_kg = float(p.height_cm), float(p.weight_kg)
+    ft, inch = cm_to_ftin(height_cm)
+    targets = compute_targets(p.sex, p.age, weight_kg, height_cm, p.activity_level, p.goal)  # type: ignore[arg-type]
+    return ProfileResponse(
+        user_id=p.user_id,
+        display_name=display_name,
+        age=p.age,
+        sex=p.sex,  # type: ignore[arg-type]
+        height_ft=ft,
+        height_in=inch,
+        weight_lb=round(kg_to_lb(weight_kg), 1),
+        activity_level=p.activity_level,  # type: ignore[arg-type]
+        goal=p.goal,  # type: ignore[arg-type]
+        targets=TargetsOut(**asdict(targets)),
+        updated_at=p.updated_at,
+    )
+
+
+@router.get("", response_model=ProfileResponse)
+def get_profile(user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)) -> ProfileResponse:
+    profile = db.get(HealthProfile, user.id)
+    if profile is None:
+        raise api_error(404, "PROFILE_NOT_FOUND", "No profile yet. Save one first.")
+    return _to_response(profile, user.name or None)
+
+
+@router.put("", response_model=ProfileResponse)
+def put_profile(
+    body: ProfileRequest, user: CurrentUser = Depends(get_current_user), db: Session = Depends(get_db)
+) -> ProfileResponse:
+    values = {
+        "age": body.age,
+        "sex": body.sex,
+        "height_cm": _one_decimal(ftin_to_cm(body.height_ft, body.height_in)),
+        "weight_kg": _one_decimal(lb_to_kg(body.weight_lb)),
+        "activity_level": body.activity_level,
+        "goal": body.goal,
+    }
+    # Single-statement upsert, so two concurrent first PUTs can't both try to INSERT.
+    stmt = (
+        insert(HealthProfile)
+        .values(user_id=user.id, **values)
+        .on_conflict_do_update(index_elements=[HealthProfile.user_id], set_={**values, "updated_at": func.now()})
+        .returning(HealthProfile)
+    )
+    profile = db.scalars(stmt, execution_options={"populate_existing": True}).one()
+    db.commit()
+    return _to_response(profile, user.name or None)

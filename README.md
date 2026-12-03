@@ -64,6 +64,8 @@ uv run pytest -m live    # calls real Vertex AI
 | GET | `/api/hello` | public; pings auth-service (shows `unavailable` locally with user ADC, which is expected) |
 | GET | `/api/me` | Bearer JWT from auth-service login; returns `{id, email, display_name}` |
 | GET | `/api/vertex-check` | Bearer JWT required (so the public can't run up Vertex costs) |
+| GET | `/api/profile` | Bearer JWT; profile in US units + daily targets, or 404 `PROFILE_NOT_FOUND` |
+| PUT | `/api/profile` | Bearer JWT; `{age, sex, height_ft, height_in, weight_lb, activity_level, goal}` → profile + targets |
 
 JWTs are verified with auth-service's public key from `{AUTH_URL}/.well-known/jwks.json` (or `JWKS_URL`). For local testing against a local auth-service, `AUTH_URL` (or `JWKS_URL`) in `app-service/.env` must point at `http://localhost:8081`.
 
@@ -75,6 +77,9 @@ Quick test (PowerShell):
 $TOKEN = (Invoke-RestMethod -Method Post http://localhost:8081/api/auth/login -ContentType application/json -Body '{"email":"me@test.com","password":"password123"}').access_token
 Invoke-RestMethod http://localhost:8080/api/me -Headers @{ Authorization = "Bearer $TOKEN" }
 Invoke-RestMethod http://localhost:8080/api/vertex-check -Headers @{ Authorization = "Bearer $TOKEN" }
+Invoke-RestMethod -Method Put http://localhost:8080/api/profile -Headers @{ Authorization = "Bearer $TOKEN" } -ContentType application/json `
+  -Body '{"age":30,"sex":"male","height_ft":5,"height_in":10,"weight_lb":180,"activity_level":"moderate","goal":"maintain"}'
+Invoke-RestMethod http://localhost:8080/api/profile -Headers @{ Authorization = "Bearer $TOKEN" }
 ```
 
 ## Deploy

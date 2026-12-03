@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.hello.router import router as hello_router
 from app.me.router import router as me_router
+from app.profile.router import router as profile_router
 
 app = FastAPI(title="app-service")
 
@@ -23,3 +24,4 @@ def health() -> dict[str, str]:
 
 app.include_router(hello_router)
 app.include_router(me_router)
+app.include_router(profile_router)
