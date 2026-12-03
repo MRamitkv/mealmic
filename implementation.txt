@@ -51,7 +51,7 @@ Slice	Status	Notes
 1.3 login	DONE
 1.4 RS256 JWT	DONE	local key in auth-service/.env (JWT_PRIVATE_KEY_B64)
 1.5 JWKS endpoint	DONE
-1.6 Cloud SQL and deploy auth-service	IN PROGRESS	Cloud SQL mealmic-pg already exists (us-east1, db-f1-micro, auth_db/app_db, auth_user/app_user). auth-sa/app-sa IAM roles are correct. Still to do: per-user DB grants, migrations through the proxy, and the deploy. No Cloud Run services exist yet. The Docker image is verified locally: it builds, and register, login and JWKS work against local Postgres.
+1.6 Cloud SQL and deploy auth-service	IN PROGRESS	Cloud SQL is DONE (2026-12-03, deploy/setup-cloudsql.ps1): each user owns only its own DB, cloudsqlsuperuser was revoked from auth_user/app_user, isolation was verified, and both DBs are migrated to head (auth 6431f7eba126, app a52b866f59a9). Next: deploy/make-deploy-env.ps1, then gcloud run deploy. The Docker image is verified locally: it builds, and register, login and JWKS work against local Postgres.
 1.7 app-service JWT validation	DONE	/api/me added, /api/vertex-check requires a JWT. Verified end to end against local auth-service.
 1.8 app-service DB and health_profiles	DONE	migration applied to local app_db; tests use app_db_test
 1.9 target calculation	DONE
@@ -70,6 +70,8 @@ Running locally:
 Differences from the rest of this guide:
 - DECISION (2026-12-03): GCP region is us-east1, not us-central1. Use $REGION = "us-east1" and $SQL_CONN = "project-232ee661-5909-4559-b7b:us-east1:mealmic-pg". The gcloud account for this project is charlie082020@gmail.com. Vertex AI location (GCP_REGION=us) is separate and unchanged.
 - Section 0.2 assumed auth-service and app-service were already on Cloud Run. They were not; 1.6 and 1.12 are first deploys.
+- Cloud SQL users created with gcloud are members of cloudsqlsuperuser, which can open every database. deploy/cloudsql_setup.py revokes that membership; REVOKE CONNECT ... FROM PUBLIC alone is not enough.
+- deploy/make-deploy-env.ps1 writes deploy/auth.env.yaml and deploy/app.env.yaml. It generates a NEW production JWT key, URL-encodes the DB passwords, and sets AUTH_AUDIENCE and AUTH_URL to the deterministic Cloud Run URL https://auth-service-717443276530.us-east1.run.app.
 - Local Postgres: the existing pg container publishes 5432 on a random host port (51086 at the time of writing), not 5432. startup-auth.bat detects the real port and sets DATABASE_URL and TEST_DATABASE_URL for that run. To fix it permanently, recreate the container with -p 5432:5432, reusing its data volume.
 - tests/conftest.py reads TEST_DATABASE_URL (default postgresql+psycopg://postgres:dev@localhost:5432/auth_db_test).
 - health_profiles has CHECK constraints for age (13-100), sex, activity_level and goal, as well as the API validation that 1.10 will add.
