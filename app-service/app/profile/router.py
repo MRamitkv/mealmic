@@ -17,8 +17,8 @@ from app.security.current_user import CurrentUser, get_current_user
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
 
-def _one_decimal(x: float) -> Decimal:
-    return Decimal(str(round(x, 1)))
+def _decimal(x: float, places: int) -> Decimal:
+    return Decimal(str(round(x, places)))
 
 
 def _to_response(p: HealthProfile, display_name: str | None) -> ProfileResponse:
@@ -55,8 +55,8 @@ def put_profile(
     values = {
         "age": body.age,
         "sex": body.sex,
-        "height_cm": _one_decimal(ftin_to_cm(body.height_ft, body.height_in)),
-        "weight_kg": _one_decimal(lb_to_kg(body.weight_lb)),
+        "height_cm": _decimal(ftin_to_cm(body.height_ft, body.height_in), 1),
+        "weight_kg": _decimal(lb_to_kg(body.weight_lb), 2),
         "activity_level": body.activity_level,
         "goal": body.goal,
     }

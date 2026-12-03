@@ -42,11 +42,11 @@ def test_put_then_get_round_trip(client: TestClient) -> None:
         assert r["display_name"] == "Amit"
         assert r["age"] == 30 and r["sex"] == "male"
         assert r["activity_level"] == "moderate" and r["goal"] == "maintain"
-        assert r["weight_lb"] == pytest.approx(180, abs=0.1)
-        assert r["height_ft"] * 12 + r["height_in"] == pytest.approx(70, abs=0.1)
-        # Real stored values are 81.6 kg / 177.8 cm, see implementation status for why this is not 2759.
+        assert r["weight_lb"] == 180.0
+        assert (r["height_ft"], r["height_in"]) == (5, 10.0)
+        # Real stored values are 81.65 kg / 177.8 cm, see implementation status for why this is not 2759.
         assert r["targets"] == {
-            "calories": 2762, "protein_g": 173, "carbs_g": 345, "fat_g": 77,
+            "calories": 2763, "protein_g": 173, "carbs_g": 345, "fat_g": 77,
             "fiber_g": 39, "sugar_g_max": 69, "saturated_fat_g_max": 31,
         }
         assert datetime.fromisoformat(r["updated_at"]).tzinfo is not None
@@ -58,7 +58,7 @@ def test_stored_in_metric(client: TestClient, db: Session) -> None:
     row = db.get(HealthProfile, user_id)
     assert row is not None
     assert float(row.height_cm) == 177.8
-    assert float(row.weight_kg) == 81.6
+    assert float(row.weight_kg) == 81.65
 
 
 def test_put_twice_updates_same_row(client: TestClient, db: Session) -> None:
@@ -67,9 +67,9 @@ def test_put_twice_updates_same_row(client: TestClient, db: Session) -> None:
     first = client.put("/api/profile", json=BODY, headers=h).json()
     second = client.put("/api/profile", json={**BODY, "goal": "lose", "weight_lb": 200}, headers=h).json()
     assert second["goal"] == "lose"
-    assert second["weight_lb"] == pytest.approx(200, abs=0.1)
-    assert first["targets"]["calories"] == 2762
-    assert second["targets"]["calories"] == 2404  # 90.7 kg: 1873.25 * 1.55 - 500 = 2403.5
+    assert second["weight_lb"] == 200.0
+    assert first["targets"]["calories"] == 2763
+    assert second["targets"]["calories"] == 2404  # 90.72 kg: 1873.45 * 1.55 - 500 = 2403.85
     assert datetime.fromisoformat(second["updated_at"]) >= datetime.fromisoformat(first["updated_at"])
     assert db.scalar(select(func.count()).select_from(HealthProfile)) == 1
 
@@ -106,3 +106,10 @@ def test_female_floor_via_api(client: TestClient) -> None:
     body = {**BODY, "sex": "female", "height_ft": 5, "height_in": 5, "weight_lb": 132,
             "activity_level": "sedentary", "goal": "lose"}
     assert client.put("/api/profile", json=body, headers=_auth()).json()["targets"]["calories"] == 1200
+
+
+@pytest.mark.parametrize("lb", [50, 99.9, 132.3, 180, 180.1, 255.5, 699.9, 700])
+def test_weight_round_trips_exactly(client: TestClient, lb: float) -> None:
+    h = _auth()
+    client.put("/api/profile", json={**BODY, "weight_lb": lb}, headers=h)
+    assert client.get("/api/profile", headers=h).json()["weight_lb"] == lb

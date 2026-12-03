@@ -31,12 +31,14 @@ def test_insert_and_read_profile(db: Session) -> None:
     assert got.updated_at.tzinfo is not None
 
 
-def test_numeric_rounds_to_one_decimal(db: Session) -> None:
-    p = _profile(weight_kg=Decimal("81.64663"))
+def test_numeric_precision(db: Session) -> None:
+    p = _profile(weight_kg=Decimal("81.64663"), height_cm=Decimal("177.84"))
     db.add(p)
     db.commit()
     db.expunge_all()
-    assert db.get(HealthProfile, p.user_id).weight_kg == Decimal("81.6")
+    got = db.get(HealthProfile, p.user_id)
+    assert got.weight_kg == Decimal("81.65")
+    assert got.height_cm == Decimal("177.8")
 
 
 def test_updated_at_changes_on_update(db: Session) -> None:

@@ -28,7 +28,8 @@ class HealthProfile(Base):
     age: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     sex: Mapped[str] = mapped_column(String(10), nullable=False)
     height_cm: Mapped[Decimal] = mapped_column(Numeric(5, 1), nullable=False)
-    weight_kg: Mapped[Decimal] = mapped_column(Numeric(5, 1), nullable=False)
+    # 2 decimals so lb round-trips exactly at 0.1 lb (1 decimal turned 180 lb into 179.9).
+    weight_kg: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
     activity_level: Mapped[str] = mapped_column(String(20), nullable=False)
     goal: Mapped[str] = mapped_column(String(10), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
