@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     llm_provider: str = "gemini"
     cors_origins: str = ""  # comma-separated, e.g. the web-ui URL later
+    ai_daily_limit: int = 100  # AI estimate calls per user in any rolling 24 hours
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -94,3 +94,17 @@ class ExerciseEntry(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class AiRequest(Base):
+    """One AI estimate call, kept 24 hours to enforce the per-user daily limit (app/usage/limiter.py)."""
+
+    __tablename__ = "ai_requests"
+    __table_args__ = (Index("ix_ai_requests_user_created", "user_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)  # JWT sub
+    task: Mapped[str] = mapped_column(String(40), nullable=False)  # e.g. nutrition-estimate
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

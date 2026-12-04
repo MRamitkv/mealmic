@@ -4,7 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.ai.provider import LlmProvider, get_llm_provider
+from app.ai.provider import LlmProvider
 from app.db import get_db
 from app.food import service
 from app.food.schemas import (
@@ -17,6 +17,7 @@ from app.food.schemas import (
     SummaryResponse,
 )
 from app.security.current_user import CurrentUser, get_current_user
+from app.usage.limiter import get_metered_provider
 
 router = APIRouter(prefix="/api/food", tags=["food"])
 
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/api/food", tags=["food"])
 def estimate(
     body: EstimateRequest,
     _user: CurrentUser = Depends(get_current_user),
-    provider: LlmProvider = Depends(get_llm_provider),
+    provider: LlmProvider = Depends(get_metered_provider),
 ) -> EstimateResponse:
     return service.estimate(body.text, provider)
 
@@ -57,7 +58,7 @@ def update_entry(
     body: EntryUpdate,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provider: LlmProvider = Depends(get_llm_provider),
+    provider: LlmProvider = Depends(get_metered_provider),
 ) -> EntryResponse:
     return service.update_entry(db, user.id, entry_id, body, provider)
 

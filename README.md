@@ -69,7 +69,7 @@ uv run pytest -m live    # calls real Vertex AI
 
 JWTs are verified with auth-service's public key from `{AUTH_URL}/.well-known/jwks.json` (or `JWKS_URL`). For local testing against a local auth-service, `AUTH_URL` (or `JWKS_URL`) in `app-service/.env` must point at `http://localhost:8081`.
 
-Settings: `AUTH_URL`, `JWKS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE`, `GCP_PROJECT`, `GCP_REGION`, `GEMINI_MODEL`, `CORS_ORIGINS`.
+Settings: `AUTH_URL`, `JWKS_URL`, `JWT_ISSUER`, `JWT_AUDIENCE`, `GCP_PROJECT`, `GCP_REGION`, `GEMINI_MODEL`, `CORS_ORIGINS`, `AI_DAILY_LIMIT` (AI estimate calls per user per rolling 24 hours, default 100).
 
 Quick test (PowerShell):
 

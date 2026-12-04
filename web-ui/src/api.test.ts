@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { ApiError, TOKEN_KEY, request, setUnauthorizedHandler } from "./api";
+import { ApiError, TOKEN_KEY, UNAVAILABLE_MESSAGE, request, setUnauthorizedHandler } from "./api";
 
 function jsonResponse(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -107,5 +107,62 @@ describe("request", () => {
     const abortError = new DOMException("aborted", "AbortError");
     fetchMock.mockRejectedValue(abortError);
     await expect(request("https://x", "/r", { signal: controller.signal })).rejects.toBe(abortError);
+  });
+
+  it("turns HTML 502/503/504 pages into the 'not available' message", async () => {
+    fetchMock.mockImplementation(async () => new Response("<html>Service Unavailable</html>", { status: 503 }));
+    const e = await caught(request("https://x", "/r"));
+    expect([e.status, e.code, e.message]).toEqual([503, "SERVICE_UNAVAILABLE", UNAVAILABLE_MESSAGE]);
+  });
+});
+
+describe("retries", () => {
+  it("retries a GET twice on 503 and network errors, then succeeds", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("down", { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+    await expect(request("https://x", "/r")).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after three attempts with the 'not available' message", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const e = await caught(request("https://x", "/r"));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(e.code).toBe("NETWORK_ERROR");
+    expect(e.message).toContain(UNAVAILABLE_MESSAGE);
+  });
+
+  it("keeps the server's own message for a structured 502 after retrying", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(502, { detail: { code: "AI_UNAVAILABLE", message: "Couldn't estimate nutrition right now." } }),
+    );
+    const e = await caught(request("https://x", "/api/food/estimate", { method: "POST", body: {}, retry: true }));
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect([e.code, e.message]).toEqual(["AI_UNAVAILABLE", "Couldn't estimate nutrition right now."]);
+  });
+
+  it("does not retry a POST unless asked, since it may have been saved", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const e = await caught(request("https://x", "/api/food/entries", { method: "POST", body: {} }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(e.code).toBe("NETWORK_ERROR");
+  });
+
+  it.each([400, 404, 422, 429, 500])("does not retry HTTP %i", async (status) => {
+    fetchMock.mockImplementation(async () => jsonResponse(status, { detail: { code: "X", message: "x" } }));
+    await caught(request("https://x", "/r"));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("stops retrying when the request is aborted", async () => {
+    const controller = new AbortController();
+    fetchMock.mockImplementation(async () => {
+      controller.abort();
+      return new Response("down", { status: 503 });
+    });
+    await expect(request("https://x", "/r", { signal: controller.signal })).rejects.toBeDefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });

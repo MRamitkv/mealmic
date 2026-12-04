@@ -14,7 +14,39 @@ export class ApiError extends Error {
   }
 }
 
-type RequestOptions = { method?: string; body?: unknown; signal?: AbortSignal };
+type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  /** Retry when the service is unreachable or overloaded. Defaults to true except for POST, which may not be safe to repeat. */
+  retry?: boolean;
+};
+
+export const UNAVAILABLE_MESSAGE = "MealMic isn't available right now. Please try again in a few minutes.";
+/** Statuses that mean the service (or something in front of it) is down or overloaded, not that the request is wrong. */
+const RETRY_STATUSES = new Set([502, 503, 504]);
+/** Waits before each retry; two retries in all. */
+let retryDelaysMs = [500, 1500];
+
+/** For tests: retry without waiting. */
+export function setRetryDelays(ms: number[]): void {
+  retryDelaysMs = ms;
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(signal!.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 let unauthorizedHandler: () => void = () => window.location.assign("/login");
 
@@ -41,6 +73,8 @@ async function toApiError(r: Response): Promise<ApiError> {
     const msg = typeof first.msg === "string" ? first.msg.replace(/^Value error, /, "") : "Invalid input.";
     return new ApiError(r.status, "VALIDATION_ERROR", field && field !== "body" ? `${field}: ${msg}` : msg);
   }
+  // A gateway or overload page with no API error body: the service itself is not answering.
+  if (RETRY_STATUSES.has(r.status)) return new ApiError(r.status, "SERVICE_UNAVAILABLE", UNAVAILABLE_MESSAGE);
   return new ApiError(r.status, "HTTP_ERROR", `Request failed (HTTP ${r.status}).`);
 }
 
@@ -50,18 +84,28 @@ export async function request<T>(base: string, path: string, opts: RequestOption
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  let r: Response;
-  try {
-    r = await fetch(`${base}${path}`, {
-      method: opts.method ?? "GET",
+  const method = opts.method ?? "GET";
+  const retry = opts.retry ?? method !== "POST";
+  const send = () =>
+    fetch(`${base}${path}`, {
+      method,
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       signal: opts.signal,
     });
-  } catch (e) {
-    if (opts.signal?.aborted) throw e;
-    throw new ApiError(0, "NETWORK_ERROR", "Can't reach MealMic. Check your connection and try again.");
+
+  let r: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      r = await send();
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+      r = null; // unreachable: retry like a 503
+    }
+    if ((r && !RETRY_STATUSES.has(r.status)) || !retry || attempt >= retryDelaysMs.length) break;
+    await wait(retryDelaysMs[attempt], opts.signal);
   }
+  if (!r) throw new ApiError(0, "NETWORK_ERROR", `${UNAVAILABLE_MESSAGE} Check your internet connection too.`);
 
   // Only a request that carried a token means "session expired". A 401 from login itself is a wrong password.
   if (r.status === 401 && token) {

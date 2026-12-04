@@ -48,7 +48,7 @@ export default function LogPage() {
     setError(null);
     setBusy(true);
     try {
-      const estimate = await appApi<EstimateResponse>("/api/food/estimate", { method: "POST", body: { text: trimmed } });
+      const estimate = await appApi<EstimateResponse>("/api/food/estimate", { method: "POST", body: { text: trimmed }, retry: true });
       const state: ConfirmState = { estimate, eatenAt: toLocalIso(when), eatenAtLocal, mealType };
       navigate("/confirm", { state });
     } catch (err) {

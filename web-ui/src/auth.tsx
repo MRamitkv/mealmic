@@ -63,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [navigate, location.pathname]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const t = await authApi<TokenResponse>("/api/auth/login", { method: "POST", body: { email, password } });
+    const t = await authApi<TokenResponse>("/api/auth/login", { method: "POST", body: { email, password }, retry: true });
     storeSession(t);
     setUser(t.user);
   }, []);

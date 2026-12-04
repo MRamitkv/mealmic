@@ -4,7 +4,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.ai.provider import LlmProvider, get_llm_provider
+from app.ai.provider import LlmProvider
 from app.db import get_db
 from app.exercise import service
 from app.exercise.schemas import (
@@ -17,6 +17,7 @@ from app.exercise.schemas import (
     ExerciseUpdate,
 )
 from app.security.current_user import CurrentUser, get_current_user
+from app.usage.limiter import get_metered_provider
 
 router = APIRouter(prefix="/api/exercise", tags=["exercise"])
 
@@ -26,7 +27,7 @@ def estimate(
     body: ExerciseEstimateRequest,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provider: LlmProvider = Depends(get_llm_provider),
+    provider: LlmProvider = Depends(get_metered_provider),
 ) -> ExerciseEstimateResponse:
     """Returns questions when the AI needs more detail (send the answers back), otherwise the activities."""
     return service.estimate(db, user.id, body.text, body.answers, provider)
@@ -66,7 +67,7 @@ def update_entry(
     body: ExerciseUpdate,
     user: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provider: LlmProvider = Depends(get_llm_provider),
+    provider: LlmProvider = Depends(get_metered_provider),
 ) -> ExerciseResponse:
     return service.update_entry(db, user.id, entry_id, body, provider)
 

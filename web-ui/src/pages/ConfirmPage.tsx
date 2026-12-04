@@ -53,7 +53,7 @@ export default function ConfirmPage() {
     setAddError(null);
     setAdding(true);
     try {
-      const est = await appApi<EstimateResponse>("/api/food/estimate", { method: "POST", body: { text: trimmed } });
+      const est = await appApi<EstimateResponse>("/api/food/estimate", { method: "POST", body: { text: trimmed }, retry: true });
       if (est.items.length === 0) return setAddError(`No food found in "${trimmed}". Try naming it differently.`);
       setRows((prev) => appendRows(prev, est.items.slice(0, MAX_ITEMS - prev.length)));
       setAdded((prev) => [...prev, trimmed]);

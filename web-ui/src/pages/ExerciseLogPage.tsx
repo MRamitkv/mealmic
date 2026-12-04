@@ -65,6 +65,7 @@ export default function ExerciseLogPage() {
       const estimate = await appApi<ExerciseEstimateResponse>("/api/exercise/estimate", {
         method: "POST",
         body: { text: trimmed, answers },
+        retry: true, // an estimate saves nothing, so repeating it is safe
       });
       if (estimate.questions.length) {
         setAnswered(answers);
