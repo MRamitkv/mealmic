@@ -50,6 +50,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   network: "Voice input needs an internet connection.",
 };
 
+/** Errors that end a listening session. Silence ("no-speech") and our own abort only end one run. */
+export function isFatalSpeechError(code: string): boolean {
+  return code !== "no-speech" && code !== "aborted";
+}
+
 export function speechErrorMessage(code: string): string | null {
   if (code === "aborted") return null; // we stopped it ourselves
   return ERROR_MESSAGES[code] ?? "Voice input stopped unexpectedly. You can type instead.";

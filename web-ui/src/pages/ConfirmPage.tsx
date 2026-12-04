@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { appApi, errorMessage } from "../api";
 import Disclaimer from "../components/Disclaimer";
@@ -6,11 +6,11 @@ import FormError from "../components/FormError";
 import ItemsEditor from "../components/ItemsEditor";
 import TotalsGrid from "../components/TotalsGrid";
 import type { ConfirmState, LogState } from "../draft";
-import { rowItem, rowsFromItems, rowsProblem } from "../items";
+import { appendRows, rawTextWithAdditions, rowItem, rowsFromItems, rowsProblem } from "../items";
 import { MEAL_LABELS, MEAL_TYPES, fromDateTimeLocalValue, mealTypeForHour } from "../meal";
-import { totals } from "../nutrition";
+import { MAX_ITEMS, totals } from "../nutrition";
 import { toLocalIso } from "../time";
-import type { EntryResponse, FoodItem, MealType } from "../types";
+import type { EntryResponse, EstimateResponse, FoodItem, MealType } from "../types";
 
 export default function ConfirmPage() {
   const navigate = useNavigate();
@@ -25,6 +25,10 @@ export default function ConfirmPage() {
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [addText, setAddText] = useState("");
+  const [added, setAdded] = useState<string[]>([]); // descriptions of items added here, saved with the entry
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   if (!state) return <Navigate to="/log" replace />;
   const draft = state;
@@ -41,6 +45,26 @@ export default function ConfirmPage() {
     navigate("/log", { state: back });
   }
 
+  async function addItem(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = addText.trim();
+    if (!trimmed) return setAddError("Type the missing item, for example: 1 banana.");
+    if (rows.length >= MAX_ITEMS) return setAddError(`A meal can have at most ${MAX_ITEMS} items.`);
+    setAddError(null);
+    setAdding(true);
+    try {
+      const est = await appApi<EstimateResponse>("/api/food/estimate", { method: "POST", body: { text: trimmed } });
+      if (est.items.length === 0) return setAddError(`No food found in "${trimmed}". Try naming it differently.`);
+      setRows((prev) => appendRows(prev, est.items.slice(0, MAX_ITEMS - prev.length)));
+      setAdded((prev) => [...prev, trimmed]);
+      setAddText("");
+    } catch (err) {
+      setAddError(errorMessage(err));
+    } finally {
+      setAdding(false);
+    }
+  }
+
   async function save() {
     const problem = rowsProblem(rows);
     if (problem) return setError(problem);
@@ -53,7 +77,7 @@ export default function ConfirmPage() {
     try {
       const entry = await appApi<EntryResponse>("/api/food/entries", {
         method: "POST",
-        body: { raw_text: draft.estimate.text, items: validItems, eaten_at: eatenAt, meal_type: meal },
+        body: { raw_text: rawTextWithAdditions(draft.estimate.text, added), items: validItems, eaten_at: eatenAt, meal_type: meal },
       });
       navigate("/today", { replace: true, state: { savedId: entry.id, date: entry.entry_date } });
     } catch (err) {
@@ -90,6 +114,21 @@ export default function ConfirmPage() {
           </label>
         </div>
         <ItemsEditor rows={rows} onChange={setRows} />
+        <form className="add-item" onSubmit={addItem} noValidate>
+          <label>
+            Missing something?
+            <input
+              maxLength={200}
+              placeholder="1 banana"
+              value={addText}
+              onChange={(e) => setAddText(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="secondary" disabled={adding}>
+            {adding ? "Adding..." : "Add item"}
+          </button>
+        </form>
+        <FormError message={addError} />
         <TotalsGrid totals={totals(validItems)} />
         <Disclaimer />
       </section>

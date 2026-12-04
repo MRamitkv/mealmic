@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { appApi, errorMessage } from "../api";
 import FormError from "../components/FormError";
+import VoiceControls from "../components/VoiceControls";
 import type { ConfirmState, LogState } from "../draft";
 import { MEAL_LABELS, MEAL_TYPES, fromDateTimeLocalValue, mealTypeForHour, toDateTimeLocalValue } from "../meal";
 import { appendTranscript } from "../speech";
@@ -21,6 +22,7 @@ export default function LogPage() {
   const [mealTouched, setMealTouched] = useState(back !== null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const speech = useSpeech({ onFinal: (t) => setText((prev) => appendTranscript(prev, t, MAX_TEXT)) });
 
   function onTimeChange(value: string) {
@@ -31,7 +33,8 @@ export default function LogPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    speech.stop();
+    // Submitting while listening waits for the last words first.
+    if (speech.listening) return speech.stopThen(() => formRef.current?.requestSubmit());
     const trimmed = text.trim();
     if (!trimmed) {
       setError("Describe what you ate, for example: 2 eggs and a slice of toast.");
@@ -58,7 +61,7 @@ export default function LogPage() {
   return (
     <>
       <h1>Log a meal</h1>
-      <form onSubmit={onSubmit} className="card" noValidate>
+      <form ref={formRef} onSubmit={onSubmit} className="card" noValidate>
         <label>
           What did you eat?
           <textarea
@@ -73,19 +76,15 @@ export default function LogPage() {
           </span>
         </label>
         {speech.supported && (
-          <div className="voice">
-            <button
-              type="button"
-              className={speech.listening ? "secondary listening" : "secondary"}
-              aria-pressed={speech.listening}
-              onClick={speech.listening ? speech.stop : speech.start}
-            >
-              {speech.listening ? "Stop" : "Speak"}
-            </button>
-            <span className="hint" aria-live="polite">
-              {speech.listening ? speech.interim || "Listening... say what you ate." : "Or tap Speak and say it."}
-            </span>
-          </div>
+          <VoiceControls
+            listening={speech.listening}
+            interim={speech.interim}
+            idleHint="Or tap Speak and say it."
+            listeningHint="Listening... take your time. Tap Send when you're done."
+            onStart={speech.start}
+            onStop={speech.stop}
+            onSend={() => formRef.current?.requestSubmit()}
+          />
         )}
         {speech.error && <p className="error">{speech.error}</p>}
         <div className="row">

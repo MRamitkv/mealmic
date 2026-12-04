@@ -22,3 +22,14 @@ export function rowsProblem(rows: ItemRow[]): string | null {
   if (bad) return `Check "${bad.name.trim() || "unnamed item"}": it needs a name and a quantity from 0 to ${MAX_QUANTITY}.`;
   return null;
 }
+
+/** Adds rows for `items` after `rows`, with keys that do not clash with existing ones. */
+export function appendRows(rows: ItemRow[], items: FoodItem[]): ItemRow[] {
+  const next = rows.reduce((k, r) => Math.max(k, r.key + 1), 0);
+  return [...rows, ...rowsFromItems(items).map((r) => ({ ...r, key: next + r.key }))];
+}
+
+/** The meal description to save: what was said first, then each item added on the confirm page. */
+export function rawTextWithAdditions(text: string, added: string[], max = 500): string {
+  return (added.length ? `${text}; added: ${added.join(", ")}` : text).slice(0, max);
+}

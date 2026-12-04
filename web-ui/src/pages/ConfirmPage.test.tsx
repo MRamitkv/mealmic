@@ -193,4 +193,42 @@ describe("ConfirmPage", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Try again.");
     expect(screen.getByRole("button", { name: "Save entry" })).toBeTruthy();
   });
+
+  it("adds a missing item from a typed description and saves it with the entry", async () => {
+    const user = userEvent.setup();
+    const banana = { name: "banana", quantity: 1, unit: "piece", nutrients: { ...emptyNutrients(), calories: 105 } };
+    fetchMock.mockResolvedValueOnce(json(200, { text: "1 banana", items: [banana], totals: banana.nutrients, disclaimer: "d" }));
+    fetchMock.mockResolvedValueOnce(json(201, { id: "e1", entry_date: "2026-12-02" }));
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.type(screen.getByLabelText("Missing something?"), "1 banana");
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/food\/estimate$/);
+    expect(JSON.parse(init.body as string)).toEqual({ text: "1 banana" });
+    expect((await screen.findByLabelText("Name of item 3") as HTMLInputElement).value).toBe("banana");
+    expect(total()).toBe("340"); // 235 + 105
+    expect((screen.getByLabelText("Missing something?") as HTMLInputElement).value).toBe("");
+
+    // The added row is editable like the others and has its own key.
+    await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(total()).toBe("184");
+    await user.click(screen.getByRole("button", { name: "Save entry" }));
+    const body = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string);
+    expect(body.raw_text).toBe("2 eggs and a slice of toast; added: 1 banana");
+    expect(body.items.map((i: { name: string }) => i.name)).toEqual(["toast", "banana"]);
+  });
+
+  it("asks for a description before adding, and shows estimate errors", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(json(422, { detail: { code: "NOT_FOOD", message: "That doesn't look like food." } }));
+    renderAt(<ConfirmPage />, "/confirm", DRAFT);
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+    expect(screen.getByRole("alert").textContent).toContain("Type the missing item");
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Missing something?"), "a rock");
+    await user.click(screen.getByRole("button", { name: "Add item" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That doesn't look like food.");
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+  });
 });

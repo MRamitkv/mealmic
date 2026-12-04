@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, appApi, errorMessage } from "../api";
 import FormError from "../components/FormError";
+import VoiceControls from "../components/VoiceControls";
 import { MAX_ANSWERS, MAX_ANSWER_LENGTH, type ExerciseConfirmState, type ExerciseLogState } from "../exercise";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "../meal";
 import { appendTranscript } from "../speech";
@@ -24,6 +25,7 @@ export default function ExerciseLogPage() {
   const [needsProfile, setNeedsProfile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<Target>("text");
+  const formRef = useRef<HTMLFormElement>(null);
   const speech = useSpeech({
     onFinal: (t) => {
       if (target === "text") setText((prev) => appendTranscript(prev, t, MAX_TEXT));
@@ -32,13 +34,11 @@ export default function ExerciseLogPage() {
   });
 
   function speakInto(t: Target) {
-    if (speech.listening) {
-      speech.stop();
-      return;
-    }
     setTarget(t);
     speech.start();
   }
+
+  const send = () => formRef.current?.requestSubmit();
 
   function onTextChange(value: string) {
     setText(value);
@@ -50,7 +50,8 @@ export default function ExerciseLogPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    speech.stop();
+    // Submitting while listening waits for the last words first.
+    if (speech.listening) return speech.stopThen(send);
     const trimmed = text.trim();
     if (!trimmed) return setError("Say or type what you did, for example: walked 2 miles, or 30 minutes of yoga.");
     if (questions.length && replies.some((r) => !r.trim())) return setError("Answer each question, so nothing has to be guessed.");
@@ -86,7 +87,7 @@ export default function ExerciseLogPage() {
   return (
     <>
       <h1>Log exercise</h1>
-      <form onSubmit={onSubmit} className="card" noValidate>
+      <form ref={formRef} onSubmit={onSubmit} className="card" noValidate>
         <label>
           What did you do?
           <textarea
@@ -101,19 +102,16 @@ export default function ExerciseLogPage() {
           </span>
         </label>
         {speech.supported && (
-          <div className="voice">
-            <button
-              type="button"
-              className={listeningFor("text") ? "secondary listening" : "secondary"}
-              aria-pressed={listeningFor("text")}
-              onClick={() => speakInto("text")}
-            >
-              {listeningFor("text") ? "Stop" : "Speak"}
-            </button>
-            <span className="hint" aria-live="polite">
-              {listeningFor("text") ? speech.interim || "Listening... say what you did." : "Or tap Speak and say it."}
-            </span>
-          </div>
+          <VoiceControls
+            listening={listeningFor("text")}
+            busyElsewhere={speech.listening}
+            interim={speech.interim}
+            idleHint="Or tap Speak and say it."
+            listeningHint="Listening... take your time. Tap Send when you're done."
+            onStart={() => speakInto("text")}
+            onStop={speech.stop}
+            onSend={send}
+          />
         )}
         {questions.length > 0 && (
           <fieldset className="questions">
@@ -129,15 +127,16 @@ export default function ExerciseLogPage() {
                   />
                 </label>
                 {speech.supported && (
-                  <button
-                    type="button"
-                    className={listeningFor(i) ? "secondary listening" : "secondary"}
-                    aria-pressed={listeningFor(i)}
-                    aria-label={listeningFor(i) ? `Stop answering: ${q}` : `Speak the answer: ${q}`}
-                    onClick={() => speakInto(i)}
-                  >
-                    {listeningFor(i) ? "Stop" : "Speak"}
-                  </button>
+                  <VoiceControls
+                    listening={listeningFor(i)}
+                    busyElsewhere={speech.listening}
+                    interim={speech.interim}
+                    listeningHint="Listening..."
+                    subject={`the answer: ${q}`}
+                    onStart={() => speakInto(i)}
+                    onStop={speech.stop}
+                    onSend={send}
+                  />
                 )}
               </div>
             ))}

@@ -380,10 +380,61 @@ button.secondary {
   border: 1px solid var(--border);
 }
 
-button.secondary.listening {
+.voice.listening {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+
+.voice .live {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+}
+
+.voice .dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
   background: var(--danger);
-  color: #fff;
-  border-color: var(--danger);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice .dot {
+    animation: none;
+  }
+}
+
+.voice-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.voice-actions button {
+  flex: 1;
+}
+
+.add-item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-top: 0.75rem;
+}
+
+.add-item label {
+  flex: 1;
 }
 
 /* ---- history: toolbar ---- */

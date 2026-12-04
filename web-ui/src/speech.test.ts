@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { appendTranscript, speechErrorMessage } from "./speech";
+import { appendTranscript, isFatalSpeechError, speechErrorMessage } from "./speech";
+
+describe("isFatalSpeechError", () => {
+  it("keeps listening through silence and our own abort", () => {
+    expect(isFatalSpeechError("no-speech")).toBe(false);
+    expect(isFatalSpeechError("aborted")).toBe(false);
+    expect(isFatalSpeechError("not-allowed")).toBe(true);
+    expect(isFatalSpeechError("network")).toBe(true);
+  });
+});
 
 describe("appendTranscript", () => {
   it.each([
