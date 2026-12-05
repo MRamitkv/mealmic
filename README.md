@@ -11,7 +11,8 @@ MealMic/
 ├── startup-auth.bat  # local auth-service runner (Docker Postgres, migrations, port 8081)
 ├── startup-app.bat   # local app-service runner (ADC, Docker Postgres, migrations, Vertex smoke test, port 8080)
 ├── startup-ui.bat    # local web-ui dev server (port 5173)
-└── startup-all.bat   # starts all three in their own windows, in order, then opens the browser
+├── startup-all.bat   # starts all three in their own windows, in order, then opens the browser
+└── startup.bat       # same as startup-all.bat
 ```
 
 Each Python service is its own uv project with its own `.venv`, `uv.lock`, `Dockerfile` and `.env`. Run commands from inside the service folder.
@@ -51,7 +52,7 @@ With one command:
 .\startup-all.bat
 ```
 
-It opens a window for each service, in order. It waits until auth-service is listening on 8081 before starting app-service, and until app-service is listening on 8080 before starting web-ui. Then it opens http://localhost:5173 in your browser. If a port is already in use, it treats that service as already running and doesn't start it again, so you can rerun it after closing one window. If a service doesn't come up, the script stops and names the window that shows why. To stop MealMic, close the three windows, or press Ctrl+C in each.
+`.\startup.bat` does the same thing. It opens a window for each service, in order. It waits until auth-service is listening on 8081 before starting app-service, and until app-service is listening on 8080 before starting web-ui. Then it opens http://localhost:5173 in your browser. If a port is already in use, it treats that service as already running and doesn't start it again, so you can rerun it after closing one window. If a service doesn't come up, the script stops and names the window that shows why. To stop MealMic, close the three windows, or press Ctrl+C in each.
 
 Or start them yourself, each in its own terminal, in this order:
 
