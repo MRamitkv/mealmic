@@ -1,32 +1,21 @@
-# React + TypeScript + Vite
+# MealMic web-ui
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + TypeScript + Vite single-page app for MealMic. It is served by nginx on Cloud Run.
 
-Currently, two official plugins are available:
+To run the whole project locally, see "Run locally" in the main [README](../README.md). For this app alone:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```powershell
+npm install
+npm run dev       # http://localhost:5173; needs auth-service on 8081 and app-service on 8080
+npm test          # Vitest + Testing Library
+npm run lint      # oxlint
+npm run build     # type-check and production build into dist/
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Main parts:
+- `src/pages/`: one component per screen.
+- `src/components/`: charts, the editable items table and the voice controls.
+- `src/api.ts`: adds the token and retries requests when a service is down.
+- `src/useSpeech.ts`: voice input that keeps listening until Stop or Send.
+
+API addresses come from `.env.development` (local) and `.env.production` (Cloud Run).
